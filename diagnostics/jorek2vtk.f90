@@ -1566,6 +1566,7 @@ enddo  ! n_elements
        n_imp     = max(scalars(i,iproj(5)),1.d-2)
        Z_eff     = Z_eff / n_imp
        Z_imp     = Z_imp / n_imp
+       if (Z_imp > imp_adas(1)%n_Z) Z_imp = imp_adas(1)%n_Z
      end if
 
      !alpha_imp    = 0.5*m_i_over_m_imp*(Z_imp+1.) - 1.
