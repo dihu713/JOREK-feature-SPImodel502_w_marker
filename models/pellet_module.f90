@@ -226,7 +226,7 @@ module pellet_module
     real*8  :: spi_Acc_R_tmp, spi_Acc_Z_tmp, spi_Acc_RxZ_tmp
     real*8  :: spi_density_tmp, spi_frag_mass_tmp
     real*8  :: chalmers_a, chalmers_b, p_star, f_p, a_star, mass_eff, Q_frac, E_bc0, q_bc0
-    real*8, dimension(3) :: p_asymm, E_rel, q_rel
+    real*8, dimension(3) :: p_asymm, p_asymm_nl, E_rel, q_rel
     real*8  :: V_ns
     real*8  :: xjac, psi_R, psi_Z
     real*8  :: T_eV_R, T_eV_Z, T_eV_phi, ne_SI_R, ne_SI_Z, ne_SI_phi
@@ -850,6 +850,10 @@ module pellet_module
                             * mass_eff * ATOMIC_MASS_UNIT * spi_density_tmp * 1.d20
 
         p_asymm(1) = (1.42 * 1.d5) * (T_eV / 2.d3)**1.22 * (ne_SI/1.d20)**0.25 ! In Pa
+        if (nonlocal_abl) then
+          p_asymm_nl(1) = (1.42 * 1.d5) * (T_eV_nl / 2.d3)**1.22 * (ne_SI_nl/1.d20)**0.25 ! In Pa
+          p_asymm(1)    = max(p_asymm_nl(1),p_asymm_nl(1))
+        endif
         p_asymm(2) = 0.d0
         p_asymm(3) = 0.d0
 
@@ -868,6 +872,10 @@ module pellet_module
                             * mass_eff * ATOMIC_MASS_UNIT * spi_density_tmp * 1.d20
 
         p_asymm(1) = (1.00 * 1.d5) * (T_eV / 2.d3)**1.26 * (ne_SI/1.d20)**0.4 ! In Pa
+        if (nonlocal_abl) then
+          p_asymm_nl(1) = (1.00 * 1.d5) * (T_eV_nl / 2.d3)**1.26 * (ne_SI_nl/1.d20)**0.4 ! In Pa
+          p_asymm(1)    = max(p_asymm_nl(1),p_asymm_nl(1))
+        endif
         p_asymm(2) = 0.d0
         p_asymm(3) = 0.d0
 
