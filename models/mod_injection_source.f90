@@ -358,7 +358,7 @@ module mod_injection_source
           source_tmp = 0.d0
           source_tmp_drift = 0.d0
 
-          if (pellets(spi_i)%spi_radius > 0.0) then
+          if (pellets(spi_i)%spi_radius > 0.0 .and. pellets(spi_i)%spi_abl > 0.0) then
 
             if (spi_num_vol) then
                spi_vol_tmp = pellets(spi_i)%spi_vol
