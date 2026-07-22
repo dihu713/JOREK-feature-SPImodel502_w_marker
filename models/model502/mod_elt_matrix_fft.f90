@@ -50,7 +50,7 @@ real*8     :: Bgrad_rho_star,     Bgrad_rho,     Bgrad_rhon,    Bgrad_T_star,  B
 real*8     :: Bgrad_rho_star_psi, Bgrad_rho_psi, Bgrad_rhon_psi, Bgrad_rho_rho, Bgrad_rho_rhon
 real*8     :: Bgrad_T_star_psi, Bgrad_Ti_psi, Bgrad_Ti_T, Bgrad_Te_psi, Bgrad_Te_T, BB2_psi
 real*8     :: Bgrad_rho_rho_n, Bgrad_rho_rhon_n, Bgrad_Te_T_n, Bgrad_rho_k_star, Bgrad_T_k_star
-real*8     :: Bgrad_vpar, Bgrad_vpar_psi
+real*8     :: Bgrad_vpar, Bgrad_vpar_psi, Bgrad_vpar_vpar
 real*8     :: ZK_i_par_T, dZK_i_par_dT, ZK_e_par_T, dZK_e_par_dT, Bgrad_Ti_T_n
 real*8     :: D_prof, D_par_local, ZK_i_prof, ZK_e_prof, psi_norm, theta, zeta, delta_u_x, delta_u_y, delta_ps_x, delta_ps_y
 real*8     :: rhs_ij_1,   rhs_ij_2,   rhs_ij_3,   rhs_ij_4,   rhs_ij_5,   rhs_ij_6, rhs_ij_7
@@ -1683,7 +1683,7 @@ do ms=1, n_gauss
                     - v * (P0_s * ps0_t - P0_t * ps0_s)                                        * tstep &
 
                     - visco_par * (v_x * vpar0_x + v_y * vpar0_y) * BigR                * xjac * tstep &
-                    - visco_par_par * r0_corr * BigR/BB2 * Bgrad_rho_star * Bgrad_vpar  * xjac * tstep &
+                    - visco_par_par * F0**2 / (BigR * BB2) * Bgrad_vpar * Bgrad_rho_star* xjac * tstep &
                     - 0.5d0 * r0 * vpar0**2 * BB2 * (ps0_s * v_t - ps0_t * v_s)                * tstep &
 
                     - 0.5d0 * v  * vpar0**2 * BB2 * (ps0_s * r0_t - ps0_t * r0_s)              * tstep &         
@@ -1732,7 +1732,7 @@ do ms=1, n_gauss
 
     
              rhs_ij_7_k = + 0.5d0 * r0 * vpar0**2 * BB2 * F0 / BigR * v_p                     * xjac * tstep &
-                          - visco_par_par * r0_corr * BigR/BB2 * Bgrad_rho_k_star * Bgrad_vpar * xjac * tstep &
+                          - visco_par_par * F0**2 / (BigR * BB2) * Bgrad_vpar * Bgrad_rho_k_star             * xjac * tstep &
 
             - TG_NUM7 * 0.25d0 * r0 * Vpar0**2 * BB2 &
                       * (-(ps0_s * vpar0_t - ps0_t * vpar0_s)/xjac + F0 / BigR * vpar0_p) / BigR  &
@@ -2017,6 +2017,7 @@ do ms=1, n_gauss
              Bgrad_rho_rho_n    = ( F0 / BigR * rho_p ) / BigR
              Bgrad_rho_rhon_n   = ( F0 / BigR * rhon_p ) / BigR
              Bgrad_vpar_psi     = ( vpar0_x  * psi_y - vpar0_y  * psi_x ) / BigR
+             Bgrad_vpar_vpar    = ( vpar_x * ps0_y - vpar_y * ps0_x ) / BigR
              BB2_psi            = 2.d0 * (psi_x * ps0_x + psi_y * ps0_y ) /BigR**2
 
              Btheta2_psi  = 2.d0 * (psi_x * ps0_x + psi_y * ps0_y ) /BigR**2
@@ -2655,9 +2656,9 @@ do ms=1, n_gauss
              amat_71 =   v * r0 * vpar0 / BigR * (ps0_x * psi_x + ps0_y * psi_y) * xjac * (1.d0 + zeta) &
 
                        + v * (P0_s * psi_t - P0_t * psi_s)                                       * theta * tstep &
-                       - visco_par_par * r0_corr * BigR * BB2_psi/ BB2**2 * Bgrad_rho_star     * Bgrad_vpar * xjac * theta * tstep &
-                       + visco_par_par * r0_corr * BigR / BB2             * Bgrad_rho_star_psi * Bgrad_vpar * xjac * theta * tstep &
-                       + visco_par_par * r0_corr * BigR / BB2             * Bgrad_rho_star * Bgrad_vpar_psi * xjac * theta * tstep &
+                       - visco_par_par * F0**2 / (BigR * BB2**2) * BB2_psi * Bgrad_vpar * Bgrad_rho_star * xjac * theta * tstep &
+                       + visco_par_par * F0**2 / (BigR * BB2)    * Bgrad_vpar_psi * Bgrad_rho_star       * xjac * theta * tstep &
+                       + visco_par_par * F0**2 / (BigR * BB2)    * Bgrad_vpar * Bgrad_rho_star_psi       * xjac * theta * tstep &
                        + 0.5d0 * r0 * vpar0**2 * BB2     * (psi_x * v_y  - psi_y * v_x)   * xjac * theta * tstep &
                        + 0.5d0 * r0 * vpar0**2 * BB2_psi * (ps0_x * v_y  - ps0_y * v_x)   * xjac * theta * tstep &
                        + 0.5d0 * v  * vpar0**2 * BB2     * (psi_x * r0_y - psi_y * r0_x)  * xjac * theta * tstep &
@@ -2704,8 +2705,8 @@ do ms=1, n_gauss
 !===============================End of new TG_num terms============================
 
              amat_71_k = - 0.5d0 * r0 * vpar0**2 * BB2_psi * F0 / BigR * v_p    * xjac * theta * tstep                              &
-                         - visco_par_par * r0_corr * BigR * BB2_psi/ BB2**2 * Bgrad_rho_k_star * Bgrad_vpar * xjac * theta * tstep  &
-                         + visco_par_par * r0_corr * BigR / BB2             * Bgrad_rho_k_star * Bgrad_vpar * xjac * theta * tstep
+                         - visco_par_par * F0**2 / (BigR * BB2**2) * BB2_psi * Bgrad_vpar * Bgrad_rho_k_star          * xjac * theta * tstep &
+                         + visco_par_par * F0**2 / (BigR * BB2)          * Bgrad_vpar_psi * Bgrad_rho_k_star          * xjac * theta * tstep
 
              ! New term coming from -(\partial_t \rho + \nabla \cdot (\rho \mathbf{v})) \mathbf{v} in RHS of momentum equation
              ! (see wiki: https://www.jorek.eu/wiki/doku.php?id=model500_501_555#equations):
@@ -2802,6 +2803,7 @@ do ms=1, n_gauss
 
              amat_77 = v * Vpar * r0 * F0**2 / BigR * xjac * (1.d0 + zeta) &
                      + visco_par * (v_x * Vpar_x + v_y * Vpar_y) * BigR           * xjac * theta * tstep &
+                     + visco_par_par * F0**2 / (BigR * BB2) * Bgrad_vpar_vpar * Bgrad_rho_star         * xjac * theta * tstep &
 
                        ! New terms coming from -(\partial_t \rho + \nabla \cdot (\rho \mathbf{v})) \mathbf{v} in RHS of momentum equation
                        ! (see wiki: https://www.jorek.eu/wiki/doku.php?id=model500_501_555#equations):
@@ -2843,6 +2845,7 @@ do ms=1, n_gauss
  
 
             amat_77_k = - r0 * vpar0 * vpar * BB2 * F0 / BigR * v_p                 * xjac * theta * tstep               &
+                        + visco_par_par * F0**2 / (BigR * BB2) * Bgrad_vpar_vpar * Bgrad_rho_k_star       * xjac * theta * tstep &
 
             + TG_NUM7 * 0.5d0 * r0 * Vpar * Vpar0 * BB2 &
                       * (-(ps0_s * vpar0_t - ps0_t * vpar0_s)/xjac + F0 / BigR * vpar0_p) / BigR                     &
