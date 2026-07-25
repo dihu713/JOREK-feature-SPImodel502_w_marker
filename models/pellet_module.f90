@@ -23,8 +23,8 @@ module pellet_module
   real*8, allocatable  :: xtime_phys_ablation(:)
 
 ! PELOTON lookup table for data-driven ablation & rocket effect
-type(peloton_data), save :: peloton_table
-logical, save :: peloton_table_loaded = .false.
+  type(peloton_data), save :: peloton_table
+  logical, save :: peloton_table_loaded = .false.
 
   contains
 
