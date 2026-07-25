@@ -215,6 +215,7 @@ contains
     real*8 :: G_scaling_actual, G_scaling_anchor
     real*8 :: dP_scaling_actual, dP_scaling_anchor
     real*8 :: mass_H_kg, mass_imp_kg, mu_imp_val
+    real*8 :: m_ratio, dP_mix_factor
     logical :: in_range_ne, in_range_Te
     integer :: rank
 
@@ -324,6 +325,19 @@ contains
     end if
     dP_Pa = max(dP_Pa, 0.0d0)
 
+    ! --- Apply species mixing corrections (PELOTON fitting) ---
+    ! Ablation rate: G_mixed = G_H * (m_mixed / m_H)^0.31
+    ! where m_mixed/m_H = (1-spi_species) + spi_species/mu_imp
+    mu_imp_val = 1.0d0   ! fallback: assume impurity mass = fuel mass when mu_imp not provided
+    if (present(mu_imp)) mu_imp_val = mu_imp
+
+    m_ratio = (1.0d0 - spi_species) + spi_species / mu_imp_val
+    G_gs = G_gs * m_ratio ** 0.31d0
+
+    ! Pressure asymmetry: dP_mixed = dP_H * (1 + 1.399 * spi_species^0.111)
+    dP_mix_factor = 1.0d0 + 1.399d0 * spi_species ** 0.111d0
+    dP_Pa = dP_Pa * dP_mix_factor
+
     ! ========================================================================
     ! Step 5: convert ablation rate from [g/s] to [atoms/s] and partition
     !         between hydrogen-isotope (fuel) and impurity species
@@ -335,8 +349,6 @@ contains
     ! mu_imp = central_mass / m_imp_amu  (as used in pellet_module.f90).
     ! Default mu_imp = 1.0  ->  m_imp = central_mass (impurity = fuel mass).
     ! ========================================================================
-    mu_imp_val = 1.0d0   ! fallback: assume impurity mass = fuel mass when mu_imp not provided
-    if (present(mu_imp)) mu_imp_val = mu_imp
 
     mass_H_kg   = central_mass * ATOMIC_MASS_UNIT
     mass_imp_kg = (central_mass / mu_imp_val) * ATOMIC_MASS_UNIT
