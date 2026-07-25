@@ -440,6 +440,10 @@ module pellet_module
         n_SI_phi       = P_phi(1) * 1.d20 * central_density
 
         if (n_SI < 0.) n_SI = 0.
+
+        ! Initialize ne_SI to n_SI (pure hydrogen default)
+        ! Models with impurities will override this
+        ne_SI = n_SI
   
 #ifdef WITH_TiTe
         T_eV           = P(2) / (EL_CHG * MU_ZERO * central_density * 1.d20)
@@ -757,15 +761,103 @@ module pellet_module
           else
             pellets(i_p)%spi_abl = 0.0
           endif
-        else if (spi_abl_model(i_inj) == 5) then
-          ! PELOTON lookup table ablation model
+        else if (spi_abl_model(i_inj) == 5 .and. with_impurities) then
+          ! PELOTON lookup table ablation model with impurity correction to ne_SI
           if (.not. peloton_table_loaded) then
             if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5'
             stop 1
           end if
 
-          ! ne_SI: use background electron density (consistent with Parks model=3 without impurities)
-          ne_SI = n_SI
+          select case ( trim(imp_type(index_main_imp)) )
+            case('D2')
+              ne_SI     = n_SI
+              ne_SI_R   = n_SI_R
+              ne_SI_Z   = n_SI_Z
+              ne_SI_phi = n_SI_phi
+            case('Ar')
+              if (T_eV >= 1.) then
+                if (.not. use_marker) then
+                  call imp_cor(index_main_imp)%interp(density=20.,temperature=log10(T_eV*EL_CHG/K_BOLTZ),z_out=Z_imp,z_Te_out=dZ_imp_dT,z_TeTe_out=d2Z_imp_dT2)
+                  dZ_imp_dT   = dZ_imp_dT * EL_CHG / K_BOLTZ
+                  d2Z_imp_dT2 = d2Z_imp_dT2 * (EL_CHG / K_BOLTZ)**2.
+                else
+                  Z_imp = 0.
+                  dZ_imp_dT = 0.d0
+                  d2Z_imp_dT2 = 0.d0
+                endif
+              else
+                Z_imp = 0.
+                dZ_imp_dT = 0.d0
+                d2Z_imp_dT2 = 0.d0
+              end if
+              mu_imp             = central_mass/40.
+              beta_imp           = mu_imp*Z_imp - 1.
+              ne_SI              = n_SI + beta_imp * n_imp_SI
+              ne_SI_R            = n_SI_R + beta_imp * n_imp_SI_R + mu_imp*dZ_imp_dT * T_eV_R * n_imp_SI
+              ne_SI_Z            = n_SI_Z + beta_imp * n_imp_SI_Z + mu_imp*dZ_imp_dT * T_eV_Z * n_imp_SI
+              ne_SI_phi          = n_SI_phi + beta_imp * n_imp_SI_phi + mu_imp*dZ_imp_dT * T_eV_phi * n_imp_SI
+            case('Ne')
+              if (T_eV >= 1.) then
+                if (.not. use_marker) then
+                  call imp_cor(index_main_imp)%interp(density=20.,temperature=log10(T_eV*EL_CHG/K_BOLTZ),z_out=Z_imp,z_Te_out=dZ_imp_dT,z_TeTe_out=d2Z_imp_dT2)
+                  dZ_imp_dT   = dZ_imp_dT * EL_CHG / K_BOLTZ
+                  d2Z_imp_dT2 = d2Z_imp_dT2 * (EL_CHG / K_BOLTZ)**2.
+                else
+                  Z_imp = 0.
+                  dZ_imp_dT = 0.d0
+                  d2Z_imp_dT2 = 0.d0
+                endif
+              else
+                Z_imp = 0.
+                dZ_imp_dT = 0.d0
+                d2Z_imp_dT2 = 0.d0
+              end if
+              mu_imp             = central_mass/20.
+              beta_imp           = mu_imp*Z_imp - 1.
+              ne_SI              = n_SI + beta_imp * n_imp_SI
+              ne_SI_R            = n_SI_R + beta_imp * n_imp_SI_R + mu_imp*dZ_imp_dT * T_eV_R * n_imp_SI
+              ne_SI_Z            = n_SI_Z + beta_imp * n_imp_SI_Z + mu_imp*dZ_imp_dT * T_eV_Z * n_imp_SI
+              ne_SI_phi          = n_SI_phi + beta_imp * n_imp_SI_phi + mu_imp*dZ_imp_dT * T_eV_phi * n_imp_SI
+            case default
+              write(*,*) '!! Gas type "', trim(imp_type(index_main_imp)), '" unknown !!'
+              write(*,*) '=> We assume the gas is D2.'
+              ne_SI     = n_SI
+              ne_SI_R   = n_SI_R
+              ne_SI_Z   = n_SI_Z
+              ne_SI_phi = n_SI_phi
+          end select
+
+          if (ne_SI<0.) ne_SI = 0.
+
+          ! Call lookup: get ablation rate with local parameters
+          call peloton_lookup(peloton_table, T_eV, ne_SI, &
+            abl_H_atoms_s, abl_imp_atoms_s, dP_dummy, &
+            pellets(i_p)%spi_species, my_id=my_id)
+
+          ! Total ablation rate (atoms/s) with radius scaling:
+          ! PELOTON data is for r=2mm, scale by (r/2mm)^(4/3)
+          pellets(i_p)%spi_abl = (abl_H_atoms_s + abl_imp_atoms_s) * &
+            (pellets(i_p)%spi_radius / 2.0d-3) ** (4.0d0 / 3.0d0)
+
+          if (nonlocal_abl) then
+            ! Call lookup with nonlocal (flux-surface averaged) parameters
+            call peloton_lookup(peloton_table, T_eV_nl, ne_SI_nl, &
+              abl_H_atoms_s_nl, abl_imp_atoms_s_nl, dP_dummy, &
+              pellets(i_p)%spi_species, my_id=my_id)
+
+            spi_abl_nl = (abl_H_atoms_s_nl + abl_imp_atoms_s_nl) * &
+              (pellets(i_p)%spi_radius / 2.0d-3) ** (4.0d0 / 3.0d0)
+
+            pellets(i_p)%spi_abl = max(pellets(i_p)%spi_abl, spi_abl_nl)
+          endif
+
+        else if (spi_abl_model(i_inj) == 5) then
+          ! PELOTON lookup table ablation model without impurities
+          ! ne_SI already initialized to n_SI above
+          if (.not. peloton_table_loaded) then
+            if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5'
+            stop 1
+          end if
 
           ! Call lookup: get ablation rate with local parameters
           call peloton_lookup(peloton_table, T_eV, ne_SI, &
