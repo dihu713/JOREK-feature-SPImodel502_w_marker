@@ -772,6 +772,7 @@ subroutine preset_parameters
 
   n_adas = 1
   adas_dir = ' '
+  peloton_dir = ' '
   imp_type = ' '
   index_main_imp = 0
   if (with_impurities) index_main_imp = 1

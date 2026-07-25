@@ -177,7 +177,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 RMP_growth_rate, RMP_ramp_up_time,                  &
                 RMP_psi_cos_file, RMP_psi_sin_file,                 &
                 Number_RMP_harmonics,RMP_har_cos_spectrum,          &
-                RMP_har_sin_spectrum, imp_type, adas_dir, n_adas,   &
+                RMP_har_sin_spectrum, imp_type, adas_dir, peloton_dir, n_adas,   &
                 index_main_imp, diff_diffusive_flux,                &
                 amix, amix_freeb, equil_accuracy, use_imp_adas,     &
                 equil_accuracy_freeb, current_ref, FB_Ip_position,  &

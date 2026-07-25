@@ -545,6 +545,7 @@ module phys_module
   real*8, allocatable   :: nl_avg_ne(:) !< The average fluid density of the nonlocal array
 
   character(len=512)            :: adas_dir    !< The directory of ADAS data file to be read
+  character(len=512)            :: peloton_dir !< The directory of PELOTON data file to be read
   type (adf11_all), allocatable :: imp_adas(:) !< The ADAS data for impurities
   type (coronal), allocatable   :: imp_cor(:)  !< The coronal equilibrium distribution of impurities
 

@@ -978,6 +978,7 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
      write(*,REAL_FMT) 'imp_reflection      ', imp_reflection
      write(*,LOGI_FMT) 'output_prad_phi     ', output_prad_phi
      write(*,CHAR_FMT) 'adas_dir            ', trim(adas_dir)
+     write(*,CHAR_FMT) 'peloton_dir         ', trim(peloton_dir)
      write(*,LOGI_FMT) 'use_imp_adas        ', use_imp_adas
      write(*,REAL_FMT) 'drift_distance      ', drift_distance
      write(*,REAL_FMT) 'energy_teleported   ', energy_teleported
@@ -990,6 +991,7 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
      write(*,LOGI_FMT) 'spi_tor_rot         ',  spi_tor_rot
      write(*,LOGI_FMT) 'spi_num_vol         ',  spi_num_vol
      write(*,CHAR_FMT) 'adas_dir            ',  trim(adas_dir)
+     write(*,CHAR_FMT) 'peloton_dir         ',  trim(peloton_dir)
      write(*,INTG_FMT) 'n_spi               ',  n_spi
      write(*,INTG_FMT) 'n_spi_tot           ',  n_spi_tot
      write(*,INTG_FMT) 'n_inj               ',  n_inj

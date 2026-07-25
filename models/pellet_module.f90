@@ -3,6 +3,7 @@ module pellet_module
   use constants
   use data_structure
   use phys_module
+  use mod_peloton, only: peloton_data, read_peloton_data, peloton_lookup
   
   
   real*8 :: total_pellet_particles    !< the (total) pellet particles added in this timestep
@@ -20,6 +21,10 @@ module pellet_module
   real*8, allocatable  :: xtime_pellet_psi(:)
   real*8, allocatable  :: xtime_pellet_particles(:)
   real*8, allocatable  :: xtime_phys_ablation(:)
+
+! PELOTON lookup table for data-driven ablation & rocket effect
+type(peloton_data), save :: peloton_table
+logical, save :: peloton_table_loaded = .false.
 
   contains
 
@@ -231,6 +236,11 @@ module pellet_module
     real*8  :: xjac, psi_R, psi_Z
     real*8  :: T_eV_R, T_eV_Z, T_eV_phi, ne_SI_R, ne_SI_Z, ne_SI_phi
     real*8  :: n_imp_SI_R, n_imp_SI_Z, n_imp_SI_phi, n_SI_R, n_SI_Z, n_SI_phi
+    
+    ! PELOTON lookup table variables
+    real*8  :: abl_H_atoms_s, abl_imp_atoms_s, dP_dummy
+    real*8  :: abl_H_atoms_s_nl, abl_imp_atoms_s_nl
+    real*8  :: dP_Pa, dP_Pa_nl, abl_H_dummy2, abl_imp_dummy2
     
     !   -Mean impurity ionization state and related quantities
     real*8  :: Z_imp, dZ_imp_dT, d2Z_imp_dT2, beta_imp, mu_imp
@@ -747,7 +757,38 @@ module pellet_module
           else
             pellets(i_p)%spi_abl = 0.0
           endif
-        else 
+        else if (spi_abl_model(i_inj) == 5) then
+          ! PELOTON lookup table ablation model
+          if (.not. peloton_table_loaded) then
+            if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5'
+            stop 1
+          end if
+
+          ! ne_SI: use background electron density (consistent with Parks model=3 without impurities)
+          ne_SI = n_SI
+
+          ! Call lookup: get ablation rate with local parameters
+          call peloton_lookup(peloton_table, T_eV, ne_SI, &
+            abl_H_atoms_s, abl_imp_atoms_s, dP_dummy, &
+            pellets(i_p)%spi_species, my_id=my_id)
+
+          ! Total ablation rate (atoms/s) with radius scaling:
+          ! PELOTON data is for r=2mm, scale by (r/2mm)^(4/3)
+          pellets(i_p)%spi_abl = (abl_H_atoms_s + abl_imp_atoms_s) * &
+            (pellets(i_p)%spi_radius / 2.0d-3) ** (4.0d0 / 3.0d0)
+
+          if (nonlocal_abl) then
+            ! Call lookup with nonlocal (flux-surface averaged) parameters
+            call peloton_lookup(peloton_table, T_eV_nl, ne_SI_nl, &
+              abl_H_atoms_s_nl, abl_imp_atoms_s_nl, dP_dummy, &
+              pellets(i_p)%spi_species, my_id=my_id)
+
+            spi_abl_nl = (abl_H_atoms_s_nl + abl_imp_atoms_s_nl) * &
+              (pellets(i_p)%spi_radius / 2.0d-3) ** (4.0d0 / 3.0d0)
+
+            pellets(i_p)%spi_abl = max(pellets(i_p)%spi_abl, spi_abl_nl)
+          endif
+        else
           write(*,*) "Unknown ablation model, terminating now!"
           stop
         end if
@@ -887,6 +928,49 @@ module pellet_module
         spi_Acc_RxZ_tmp =   p_asymm(1)*sin(spi_delta_phi) &
                           + p_asymm(3)*cos(spi_delta_phi)
         spi_Acc_RxZ_tmp =   spi_Acc_Rxz_tmp * (Pi * pellets(i_p)%spi_radius**2.) / spi_frag_mass_tmp
+      else if (spi_rkt_model(i_inj) == 7) then ! PELOTON lookup table rocket effect model
+        ! --- Check table loaded ---
+        if (.not. peloton_table_loaded) then
+          if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_rkt_model=7'
+          stop 1
+        end if
+
+        ! Mass and fragment mass (same as model=5/6)
+        mass_eff          = pellets(i_p)%spi_species*central_mass/mu_imp                 &
+                            +(1.-pellets(i_p)%spi_species)*central_mass*spi_rkt_H_m_mod(i_inj)
+        spi_frag_mass_tmp = (4*Pi/3)*(max(pellets(i_p)%spi_radius,1.d-5)**3.)                &
+                            * mass_eff * ATOMIC_MASS_UNIT * spi_density_tmp * 1.d20
+
+        ! Call lookup for dP with local parameters
+        ! (ablation output dummies — separate model provides ablation rates)
+        call peloton_lookup(peloton_table, T_eV, ne_SI, &
+          abl_H_dummy2, abl_imp_dummy2, dP_Pa, &
+          pellets(i_p)%spi_species, my_id=my_id)
+
+        ! Use dP from lookup table instead of scaling law
+        p_asymm(1) = dP_Pa
+
+        if (nonlocal_abl) then
+          ! Call lookup with nonlocal parameters for rocket force
+          call peloton_lookup(peloton_table, T_eV_nl, ne_SI_nl, &
+            abl_H_dummy2, abl_imp_dummy2, dP_Pa_nl, &
+            pellets(i_p)%spi_species, my_id=my_id)
+
+          p_asymm_nl(1) = dP_Pa_nl
+          p_asymm(1)    = max(p_asymm(1), p_asymm_nl(1))
+        endif
+        p_asymm(2) = 0.d0
+        p_asymm(3) = 0.d0
+
+        ! Acceleration calculation (identical to model=5/6)
+        spi_Acc_R_tmp   =   p_asymm(1)*cos(spi_delta_phi) &
+                          - p_asymm(3)*sin(spi_delta_phi)
+        spi_Acc_R_tmp   =   spi_Acc_R_tmp * (Pi * pellets(i_p)%spi_radius**2.) / spi_frag_mass_tmp
+        spi_Acc_Z_tmp   =   p_asymm(2)
+        spi_Acc_Z_tmp   =   spi_Acc_Z_tmp * (Pi * pellets(i_p)%spi_radius**2.) / spi_frag_mass_tmp
+        spi_Acc_RxZ_tmp =   p_asymm(1)*sin(spi_delta_phi) &
+                          + p_asymm(3)*cos(spi_delta_phi)
+        spi_Acc_RxZ_tmp =   spi_Acc_Rxz_tmp * (Pi * pellets(i_p)%spi_radius**2.) / spi_frag_mass_tmp
       else
         write(*,*) "Unknown rocket effect model, terminating now!"
         stop
@@ -985,14 +1069,14 @@ module pellet_module
     use data_structure
     use phys_module, only: pellets, imp_type, central_density, central_mass, pellet_density, pellet_density_bg,&
                            spi_rnd_seed, spi_angle, xtime_spi_ablation, xtime_spi_ablation_bg, xtime_spi_ablation_rate,&
-                           xtime_spi_ablation_bg_rate, nstep, spi_shard_file, spi_abl_model, n_spi_tot, index_main_imp,&
-                           n_adas
+                           xtime_spi_ablation_bg_rate, nstep, spi_shard_file, spi_abl_model, spi_rkt_model,        &
+                           n_spi_tot, index_main_imp, n_adas, peloton_dir
     use mpi_mod
     use corr_neg
     
     implicit none
     
-    integer             :: i, i_p
+    integer             :: i, i_p, my_id, ierr
     logical             :: ferr
     
     real*8  :: spi_gd_angle_01, spi_gd_angle_02        ! The dispersion angles for each shard
@@ -1275,6 +1359,17 @@ module pellet_module
       stop
     end if
 
+    ! --- Load PELOTON lookup table if needed ---
+    if (.not. peloton_table_loaded) then
+      if (any(spi_abl_model(1:n_inj) == 5) .or. any(spi_rkt_model(1:n_inj) == 7)) then
+        call MPI_Comm_rank(MPI_COMM_WORLD, my_id, ierr)
+        if (my_id == 0) write(*,*) 'Loading PELOTON lookup table from ' // trim(peloton_dir) // '/peloton_H_4.5T_r2mm.dat'
+        peloton_table = read_peloton_data(my_id, trim(peloton_dir) // '/peloton_H_4.5T_r2mm.dat')
+        peloton_table_loaded = .true.
+        if (my_id == 0) write(*,*) 'PELOTON lookup table loaded successfully.'
+      end if
+    end if
+
     return
   end subroutine init_spi
 
@@ -1292,8 +1387,9 @@ module pellet_module
     use data_structure
     use phys_module, only: pellets, imp_type, pellet_density, pellet_density_bg,  xtime_spi_ablation,           &
                            xtime_spi_ablation_bg, xtime_spi_ablation_rate, xtime_spi_ablation_bg_rate, nstep,   &
-                           spi_plume_file, spi_plume_hdf5, spi_abl_model, n_spi_tot, n_adas, index_main_imp,    &
-                           spi_tor_rot, ns_phi_rotate, tor_frequency, spi_quantity, spi_quantity_bg
+                           spi_plume_file, spi_plume_hdf5, spi_abl_model, spi_rkt_model, n_spi_tot, n_adas,     &
+                           index_main_imp, spi_tor_rot, ns_phi_rotate, tor_frequency, spi_quantity,              &
+                           spi_quantity_bg, peloton_dir
     use mpi_mod
 #ifdef USE_HDF5
     use hdf5
@@ -1317,7 +1413,7 @@ module pellet_module
     real*8              :: spi_density_tmp
     real*8              :: real_spi_quantity(2)
 
-    integer             :: i, i_p
+    integer             :: i, i_p, my_id, ierr
  
     logical             :: ferr
 
@@ -1615,6 +1711,17 @@ module pellet_module
     else
       write(*,*) "ERROR in pellet_module: n_spi<1"
       stop
+    end if
+
+    ! --- Load PELOTON lookup table if needed ---
+    if (.not. peloton_table_loaded) then
+      if (any(spi_abl_model(1:n_inj) == 5) .or. any(spi_rkt_model(1:n_inj) == 7)) then
+        call MPI_Comm_rank(MPI_COMM_WORLD, my_id, ierr)
+        if (my_id == 0) write(*,*) 'Loading PELOTON lookup table from ' // trim(peloton_dir) // '/peloton_H_4.5T_r2mm.dat'
+        peloton_table = read_peloton_data(my_id, trim(peloton_dir) // '/peloton_H_4.5T_r2mm.dat')
+        peloton_table_loaded = .true.
+        if (my_id == 0) write(*,*) 'PELOTON lookup table loaded successfully.'
+      end if
     end if
 
     return

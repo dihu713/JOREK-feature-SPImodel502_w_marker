@@ -149,7 +149,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 use_kn_cx, use_kn_sputtering, use_kn_ionisation,             &
                 use_ncs, use_pcs, use_ccs, cte_current_FB_fact,     &
                 eta_ohmic, force_central_node, D_par_imp,           &
-                D_perp_imp, imp_type, adas_dir,                     &
+                D_perp_imp, imp_type, adas_dir, peloton_dir,                     &
                 spi_shard_file, spi_tor_rot, pellet_density,        &
                 pellet_density_bg, cte_current_FB_fact, Te_eV_min,  &
                 spi_plume_file, n_adas, index_main_imp,             &
