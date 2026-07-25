@@ -1263,7 +1263,7 @@ module pellet_module
         case('Ne')
           ! Only Parks formula can properly treat the mixing of neon and D2/H2,
           ! otherwise we assume neon and D2/H2 formed seperately.
-          if ((spi_abl_model(i_inj) == 3 .or. spi_abl_model(i_inj) == 4) .and. mix_ratio < 1. .and. mix_ratio > 0.) then
+          if ((spi_abl_model(i_inj) >= 3 .and. spi_abl_model(i_inj) <= 5) .and. mix_ratio < 1. .and. mix_ratio > 0.) then
             do i = 1, n_spi
               i_p = i - 1 + n_spi_begin
               pellets(i_p)%spi_species = spi_quantity/(spi_quantity + spi_quantity_bg)
