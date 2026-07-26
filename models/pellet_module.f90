@@ -832,7 +832,7 @@ module pellet_module
           ! Call lookup: get ablation rate with local parameters
           call peloton_lookup(peloton_table, T_eV, ne_SI, &
             abl_H_atoms_s, abl_imp_atoms_s, dP_dummy, &
-            pellets(i_p)%spi_species, my_id=my_id)
+            pellets(i_p)%spi_species, mu_imp=mu_imp, H_m_mod=spi_rkt_H_m_mod(i_inj), my_id=my_id)
 
           ! Total ablation rate (atoms/s) with radius scaling:
           ! PELOTON data is for r=2mm, scale by (r/2mm)^(4/3)
@@ -843,7 +843,7 @@ module pellet_module
             ! Call lookup with nonlocal (flux-surface averaged) parameters
             call peloton_lookup(peloton_table, T_eV_nl, ne_SI_nl, &
               abl_H_atoms_s_nl, abl_imp_atoms_s_nl, dP_dummy, &
-              pellets(i_p)%spi_species, my_id=my_id)
+              pellets(i_p)%spi_species, mu_imp=mu_imp, H_m_mod=spi_rkt_H_m_mod(i_inj), my_id=my_id)
 
             spi_abl_nl = (abl_H_atoms_s_nl + abl_imp_atoms_s_nl) * &
               (pellets(i_p)%spi_radius / 2.0d-3) ** (4.0d0 / 3.0d0)
@@ -862,7 +862,7 @@ module pellet_module
           ! Call lookup: get ablation rate with local parameters
           call peloton_lookup(peloton_table, T_eV, ne_SI, &
             abl_H_atoms_s, abl_imp_atoms_s, dP_dummy, &
-            pellets(i_p)%spi_species, my_id=my_id)
+            pellets(i_p)%spi_species, H_m_mod=spi_rkt_H_m_mod(i_inj), my_id=my_id)
 
           ! Total ablation rate (atoms/s) with radius scaling:
           ! PELOTON data is for r=2mm, scale by (r/2mm)^(4/3)
@@ -873,7 +873,7 @@ module pellet_module
             ! Call lookup with nonlocal (flux-surface averaged) parameters
             call peloton_lookup(peloton_table, T_eV_nl, ne_SI_nl, &
               abl_H_atoms_s_nl, abl_imp_atoms_s_nl, dP_dummy, &
-              pellets(i_p)%spi_species, my_id=my_id)
+              pellets(i_p)%spi_species, H_m_mod=spi_rkt_H_m_mod(i_inj), my_id=my_id)
 
             spi_abl_nl = (abl_H_atoms_s_nl + abl_imp_atoms_s_nl) * &
               (pellets(i_p)%spi_radius / 2.0d-3) ** (4.0d0 / 3.0d0)
@@ -1037,7 +1037,7 @@ module pellet_module
         ! (ablation output dummies — separate model provides ablation rates)
         call peloton_lookup(peloton_table, T_eV, ne_SI, &
           abl_H_dummy2, abl_imp_dummy2, dP_Pa, &
-          pellets(i_p)%spi_species, my_id=my_id)
+          pellets(i_p)%spi_species, mu_imp=mu_imp, H_m_mod=spi_rkt_H_m_mod(i_inj), my_id=my_id)
 
         ! Use dP from lookup table instead of scaling law
         p_asymm(1) = dP_Pa
@@ -1046,7 +1046,7 @@ module pellet_module
           ! Call lookup with nonlocal parameters for rocket force
           call peloton_lookup(peloton_table, T_eV_nl, ne_SI_nl, &
             abl_H_dummy2, abl_imp_dummy2, dP_Pa_nl, &
-            pellets(i_p)%spi_species, my_id=my_id)
+            pellets(i_p)%spi_species, mu_imp=mu_imp, H_m_mod=spi_rkt_H_m_mod(i_inj), my_id=my_id)
 
           p_asymm_nl(1) = dP_Pa_nl
           p_asymm(1)    = max(p_asymm(1), p_asymm_nl(1))

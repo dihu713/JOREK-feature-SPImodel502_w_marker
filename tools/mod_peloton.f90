@@ -193,7 +193,7 @@ contains
   !! abl_imp_atoms_s — impurity ablation rate [atoms/s]
   !! dP_Pa           — rocket pressure asymmetry [Pa]
   subroutine peloton_lookup(pdata, Te_eV, ne_SI, abl_H_atoms_s, abl_imp_atoms_s, dP_Pa, &
-                            spi_species, mu_imp, my_id)
+                            spi_species, mu_imp, H_m_mod, my_id)
     use phys_module, only: central_mass
     type(peloton_data), intent(in) :: pdata
     real*8,  intent(in)  :: Te_eV
@@ -204,6 +204,9 @@ contains
     real*8,  intent(in)  :: spi_species
     real*8,  intent(in), optional :: mu_imp   !< mass ratio = central_mass / m_imp_amu
                                               !< (default 1.0, i.e. m_imp = central_mass)
+    real*8,  intent(in), optional :: H_m_mod  !< H isotopes mass modification
+                                              !< (default 1.0)
+
 
     integer, intent(in), optional :: my_id
 
@@ -331,7 +334,7 @@ contains
     mu_imp_val = 1.0d0   ! fallback: assume impurity mass = fuel mass when mu_imp not provided
     if (present(mu_imp)) mu_imp_val = mu_imp
 
-    m_ratio = (1.0d0 - spi_species) + spi_species / mu_imp_val
+    m_ratio = (1.0d0 - spi_species) + spi_species / (mu_imp_val * H_m_mod)
     G_gs = G_gs * m_ratio ** 0.31d0
 
     ! Pressure asymmetry: dP_mixed = dP_H * (1 + 1.399 * spi_species^0.111)
@@ -350,7 +353,7 @@ contains
     ! Default mu_imp = 1.0  ->  m_imp = central_mass (impurity = fuel mass).
     ! ========================================================================
 
-    mass_H_kg   = central_mass * ATOMIC_MASS_UNIT
+    mass_H_kg   = central_mass * H_m_mod * ATOMIC_MASS_UNIT
     mass_imp_kg = (central_mass / mu_imp_val) * ATOMIC_MASS_UNIT
 
     ! G_gs [g/s] = total mass ablation rate.
