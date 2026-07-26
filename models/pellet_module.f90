@@ -1164,7 +1164,7 @@ module pellet_module
     use phys_module, only: pellets, imp_type, central_density, central_mass, pellet_density, pellet_density_bg,&
                            spi_rnd_seed, spi_angle, xtime_spi_ablation, xtime_spi_ablation_bg, xtime_spi_ablation_rate,&
                            xtime_spi_ablation_bg_rate, nstep, spi_shard_file, spi_abl_model, spi_rkt_model,        &
-                           n_spi_tot, index_main_imp, n_adas, peloton_dir
+                           n_spi_tot, index_main_imp, n_adas, n_inj, peloton_dir
     use mpi_mod
     use corr_neg
     
