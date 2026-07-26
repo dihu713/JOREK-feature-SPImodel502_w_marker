@@ -12,6 +12,7 @@ use mpi_mod
   use mod_injection_source
 #endif
 use pellet_module
+use mod_interp_splinear, only: AllocFspline, ConstructFspline
 #ifdef USE_CATALYST
   use mod_catalyst_adaptor, only: catalyst_scripts
 #endif
@@ -394,6 +395,19 @@ if (my_id .eq. 0) then
   call MPI_PACK(spi_plume_hdf5,             1,MPI_LOGICAL,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
   call MPI_PACK(spi_abl_mag_reduction,      1,MPI_LOGICAL,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
   call MPI_PACK(spi_abl_history_old,        1,MPI_LOGICAL,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+
+  ! --- PELOTON table broadcast ---
+  call MPI_PACK(peloton_table_loaded, 1, MPI_LOGICAL, buffer, bufsize, position, MPI_COMM_WORLD, ierr)
+  if (peloton_table_loaded) then
+    call MPI_PACK(peloton_table%n_ne,       1,MPI_INTEGER,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%n_Te,       1,MPI_INTEGER,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%ne_grid,    peloton_table%n_ne,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%Te_grid,    peloton_table%n_Te,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%log10_ne,   peloton_table%n_ne,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%log10_Te,   peloton_table%n_Te,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%log10_G,    peloton_table%n_ne*peloton_table%n_Te,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+    call MPI_PACK(peloton_table%log10_dP,   peloton_table%n_ne*peloton_table%n_Te,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+  end if
 
   if (using_spi) then
     call MPI_PACK(pellets,      n_spi_tot,dtype,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
@@ -1298,6 +1312,63 @@ if (my_id .ne. 0) then
   call MPI_UNPACK(buffer,bufsize,position,spi_plume_hdf5,             1,MPI_LOGICAL,MPI_COMM_WORLD,ierr)
   call MPI_UNPACK(buffer,bufsize,position,spi_abl_mag_reduction,      1,MPI_LOGICAL,MPI_COMM_WORLD,ierr)
   call MPI_UNPACK(buffer,bufsize,position,spi_abl_history_old,        1,MPI_LOGICAL,MPI_COMM_WORLD,ierr)
+
+  ! --- PELOTON table broadcast ---
+  call MPI_UNPACK(buffer,bufsize,position,peloton_table_loaded, 1, MPI_LOGICAL, MPI_COMM_WORLD, ierr)
+  if (peloton_table_loaded) then
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%n_ne,       1,MPI_INTEGER,MPI_COMM_WORLD,ierr)
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%n_Te,       1,MPI_INTEGER,MPI_COMM_WORLD,ierr)
+
+    ! Allocate arrays (deallocate first if previously allocated, e.g. on restart)
+    if (allocated(peloton_table%ne_grid))  deallocate(peloton_table%ne_grid)
+    if (allocated(peloton_table%Te_grid))  deallocate(peloton_table%Te_grid)
+    if (allocated(peloton_table%log10_ne)) deallocate(peloton_table%log10_ne)
+    if (allocated(peloton_table%log10_Te)) deallocate(peloton_table%log10_Te)
+    if (allocated(peloton_table%log10_G))  deallocate(peloton_table%log10_G)
+    if (allocated(peloton_table%log10_dP)) deallocate(peloton_table%log10_dP)
+    allocate(peloton_table%ne_grid(peloton_table%n_ne))
+    allocate(peloton_table%Te_grid(peloton_table%n_Te))
+    allocate(peloton_table%log10_ne(peloton_table%n_ne))
+    allocate(peloton_table%log10_Te(peloton_table%n_Te))
+    allocate(peloton_table%log10_G(peloton_table%n_ne, peloton_table%n_Te))
+    allocate(peloton_table%log10_dP(peloton_table%n_ne, peloton_table%n_Te))
+
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%ne_grid,    peloton_table%n_ne,MPI_REAL8,MPI_COMM_WORLD,ierr)
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%Te_grid,    peloton_table%n_Te,MPI_REAL8,MPI_COMM_WORLD,ierr)
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%log10_ne,   peloton_table%n_ne,MPI_REAL8,MPI_COMM_WORLD,ierr)
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%log10_Te,   peloton_table%n_Te,MPI_REAL8,MPI_COMM_WORLD,ierr)
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%log10_G,    peloton_table%n_ne*peloton_table%n_Te,MPI_REAL8,MPI_COMM_WORLD,ierr)
+    call MPI_UNPACK(buffer,bufsize,position,peloton_table%log10_dP,   peloton_table%n_ne*peloton_table%n_Te,MPI_REAL8,MPI_COMM_WORLD,ierr)
+
+    ! Reconstruct spline objects for this rank
+    ! Deallocate first if previously allocated (e.g. on restart)
+    if (allocated(peloton_table%G_spline%Aspline)) then
+      deallocate(peloton_table%G_spline%Aspline)
+      deallocate(peloton_table%G_spline%Bspline)
+      deallocate(peloton_table%G_spline%Cspline)
+      deallocate(peloton_table%G_spline%Dspline)
+      deallocate(peloton_table%G_spline%xspline)
+      deallocate(peloton_table%G_spline%ylinear)
+    end if
+    if (allocated(peloton_table%dP_spline%Aspline)) then
+      deallocate(peloton_table%dP_spline%Aspline)
+      deallocate(peloton_table%dP_spline%Bspline)
+      deallocate(peloton_table%dP_spline%Cspline)
+      deallocate(peloton_table%dP_spline%Dspline)
+      deallocate(peloton_table%dP_spline%xspline)
+      deallocate(peloton_table%dP_spline%ylinear)
+    end if
+
+    call AllocFspline(peloton_table%G_spline, peloton_table%n_Te, peloton_table%n_ne)
+    peloton_table%G_spline%xspline = peloton_table%log10_Te
+    peloton_table%G_spline%ylinear = peloton_table%log10_ne
+    call ConstructFspline(peloton_table%G_spline, peloton_table%log10_G)
+
+    call AllocFspline(peloton_table%dP_spline, peloton_table%n_Te, peloton_table%n_ne)
+    peloton_table%dP_spline%xspline = peloton_table%log10_Te
+    peloton_table%dP_spline%ylinear = peloton_table%log10_ne
+    call ConstructFspline(peloton_table%dP_spline, peloton_table%log10_dP)
+  end if
 
   if (using_spi) then
     if (.not. allocated(pellets)) allocate (pellets(n_spi_tot))  !< Dynamically allocate memeries for pellets
