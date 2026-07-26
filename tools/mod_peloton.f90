@@ -229,11 +229,11 @@ contains
     Te_keV      = Te_eV * 1.0d-3
 
     ! --- Input guard: non-positive Te or ne would cause log10(<=0) failure ---
-    if (Te_keV <= 0.0d0 .or. ne_SI <= 0.0d0) then
-      if (present(my_id)) then
-        if (my_id == 0) write(*,'(A,2ES15.7)') &
-          'WARNING: peloton_lookup: Te or ne <= 0, returning zero. Te_eV, ne_SI = ', Te_eV, ne_SI
-      end if
+    if (Te_keV <= 1.0d-3 .or. ne_SI <= 1.0d16) then
+      !if (present(my_id)) then
+      !  if (my_id == 0) write(*,'(A,2ES15.7)') &
+      !    'WARNING: peloton_lookup: Te or ne <= 0, returning zero. Te_eV, ne_SI = ', Te_eV, ne_SI
+      !end if
       abl_H_atoms_s   = 0.0d0
       abl_imp_atoms_s = 0.0d0
       dP_Pa           = 0.0d0
