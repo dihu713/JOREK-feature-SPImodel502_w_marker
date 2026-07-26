@@ -766,7 +766,7 @@ module pellet_module
         else if (spi_abl_model(i_inj) == 5 .and. with_impurities) then
           ! PELOTON lookup table ablation model with impurity correction to ne_SI
           if (.not. peloton_table_loaded) then
-            if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5'
+            write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5', my_id
             stop 1
           end if
 
@@ -857,7 +857,7 @@ module pellet_module
           ! PELOTON lookup table ablation model without impurities
           ! ne_SI already initialized to n_SI above
           if (.not. peloton_table_loaded) then
-            if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5'
+            write(*,*) 'ERROR: PELOTON table not loaded for spi_abl_model=5', my_id
             stop 1
           end if
 
@@ -1025,7 +1025,7 @@ module pellet_module
       else if (spi_rkt_model(i_inj) == 7) then ! PELOTON lookup table rocket effect model
         ! --- Check table loaded ---
         if (.not. peloton_table_loaded) then
-          if (my_id == 0) write(*,*) 'ERROR: PELOTON table not loaded for spi_rkt_model=7'
+          write(*,*) 'ERROR: PELOTON table not loaded for spi_rkt_model=7', my_id
           stop 1
         end if
 
