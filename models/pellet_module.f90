@@ -492,6 +492,8 @@ module pellet_module
             write(*,*) "Something wrong with the nonlocal array!", i_loc, T_eV_nl, ne_SI_nl
             stop
           endif
+          T_eV_nl = max(T_eV_nl,0.d0)
+          ne_SI_nl = max(ne_SI_nl,0.d0)
         endif
  
         ! NGS model
