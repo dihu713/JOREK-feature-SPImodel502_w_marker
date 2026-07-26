@@ -987,7 +987,7 @@ module pellet_module
         p_asymm(1) = (1.42 * 1.d5) * (T_eV / 2.d3)**1.22 * (ne_SI/1.d20)**0.25 ! In Pa
         if (nonlocal_abl) then
           p_asymm_nl(1) = (1.42 * 1.d5) * (T_eV_nl / 2.d3)**1.22 * (ne_SI_nl/1.d20)**0.25 ! In Pa
-          p_asymm(1)    = max(p_asymm_nl(1),p_asymm_nl(1))
+          p_asymm(1)    = max(p_asymm(1),p_asymm_nl(1))
         endif
         p_asymm(2) = 0.d0
         p_asymm(3) = 0.d0
@@ -1009,7 +1009,7 @@ module pellet_module
         p_asymm(1) = (1.00 * 1.d5) * (T_eV / 2.d3)**1.26 * (ne_SI/1.d20)**0.4 ! In Pa
         if (nonlocal_abl) then
           p_asymm_nl(1) = (1.00 * 1.d5) * (T_eV_nl / 2.d3)**1.26 * (ne_SI_nl/1.d20)**0.4 ! In Pa
-          p_asymm(1)    = max(p_asymm_nl(1),p_asymm_nl(1))
+          p_asymm(1)    = max(p_asymm(1),p_asymm_nl(1))
         endif
         p_asymm(2) = 0.d0
         p_asymm(3) = 0.d0

@@ -132,12 +132,12 @@ contains
       stop 1
     endif
 
-    if(minval(G_raw) < 0.0d0) then
+    if(minval(G_raw) <= 0.0d0) then
       write(*,*) '  ERROR: Exiting. Something wrong with PELOTON data, minval(G_raw) = ', minval(G_raw)
       stop 1
     endif
 
-    if(minval(dP_raw) < 0.0d0) then
+    if(minval(dP_raw) <= 0.0d0) then
       write(*,*) '  ERROR: Exiting. Something wrong with PELOTON data, minval(dP_raw) = ', minval(dP_raw)
       stop 1
     endif
@@ -259,8 +259,8 @@ contains
       call SL2Dinterp(pdata%G_spline,  log10_Te_in, log10_ne_in, fout=log10_G_val)
       call SL2Dinterp(pdata%dP_spline, log10_Te_in, log10_ne_in, fout=log10_dP_val)
 
-      G_gs  = 10.0d0 ** log10_G_val
-      dP_Pa = 10.0d0 ** log10_dP_val
+      G_gs  = 10.0d0 ** max(log10_G_val, -300.0d0)
+      dP_Pa = 10.0d0 ** max(log10_dP_val, -300.0d0)
 
     else
       ! ======================================================================
@@ -272,14 +272,14 @@ contains
       Te_clamp     = clamp(log10_Te_in, min_Te, max_Te)
 
       ! Convert clamped coordinates back to physical units
-      ne_clamp_SI  = 10.0d0 ** ne_clamp                       ! m^-3
-      Te_clamp_keV = 10.0d0 ** Te_clamp                        ! keV
+      ne_clamp_SI  = 10.0d0 ** max(ne_clamp, -300.0d0)        ! m^-3
+      Te_clamp_keV = 10.0d0 ** max(Te_clamp, -300.0d0)        ! keV
 
       ! Anchor values from table interpolation at the clamped point
       call SL2Dinterp(pdata%G_spline,  Te_clamp, ne_clamp, fout=log10_G_val)
       call SL2Dinterp(pdata%dP_spline, Te_clamp, ne_clamp, fout=log10_dP_val)
-      G_anchor  = 10.0d0 ** log10_G_val
-      dP_anchor = 10.0d0 ** log10_dP_val
+      G_anchor  = 10.0d0 ** max(log10_G_val, -300.0d0)
+      dP_anchor = 10.0d0 ** max(log10_dP_val, -300.0d0)
 
       ! --- Scaling laws ---
       ! Ablation rate scaling (Parks formula, spi_abl_model=3)
