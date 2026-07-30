@@ -835,6 +835,7 @@ subroutine preset_parameters
   use_pcs           = .false.
   use_marker        = .false.
   diff_diffusive_flux  = .false.
+  n_particles       = 0.0
   tstep_particles   = 0.0
   nstep_particles   = 0
   nsubstep_particles = 0
