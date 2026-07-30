@@ -38,7 +38,7 @@ contains
 !>   mpi_info_in:                (integer)(optional) MPI info structre for parallel IO
 subroutine write_simulation_hdf5(sim,filename,file_access_in,use_native_hdf5_mpio_in,&
 use_hdf5_access_properties,collective_mpio_in,mpi_comm_in,mpi_info_in)
-  !use phys_module
+  use phys_module, only: n_part_groups, part_groups_in_use
   use mpi
   use hdf5,               only: HSIZE_T,HID_T,H5F_ACC_TRUNC_F
   use hdf5,               only: H5Gcreate_f,H5Gclose_f
@@ -392,7 +392,7 @@ end subroutine write_simulation_hdf5
 !>   sim: (particle_sim) particle simulation object
 subroutine read_simulation_hdf5(sim,filename,use_hdf5_access_properties,&
 mpi_comm_in,mpi_info_in,test_in)
-  !use phys_module
+  use phys_module, only: n_part_groups_max, type_part_group_config, part_group_configs, part_groups_in_use
   use mod_particle_group_id, only: matching_part_config_indices
   use mpi
   use hdf5,                  only: HSIZE_T,HID_T
