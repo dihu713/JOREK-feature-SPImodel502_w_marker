@@ -1000,7 +1000,6 @@ module phys_module
   integer :: n_aux_var            !< number of variables in aux_node_list
   integer :: n_diag_var = n_var   !< number of variables in diag_node_list (= n_var is temporary)
   logical :: restart_particles    !< Load in previously simulated particles from a the part_restart.h5 restart file?
-  logical :: use_ncs          !< use neutral particles
   logical :: use_rcs          ! use radiative coupling of particles
   logical :: use_ccs          !< use current coupling scheme for fast particles
   logical :: use_pcs          !< use pressure coupling scheme for fast particles

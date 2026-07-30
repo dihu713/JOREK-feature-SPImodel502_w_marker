@@ -15,7 +15,7 @@ use mod_interp, only: mode_moivre, interp_RZ
 use mod_impurity, only: init_imp_adas
 use mod_basisfunctions
 use nodes_elements
-use phys_module, only: n_particles, nstep_particles, nsubstep_particles, tstep_particles, use_ncs, use_pcs, use_ccs
+use phys_module, only: n_particles, nstep_particles, nsubstep_particles, tstep_particles, use_pcs, use_ccs
 use phys_module, only: filter_perp, filter_hyper, filter_par, filter_perp_n0, filter_hyper_n0, filter_par_n0
 use phys_module, only: use_rcs, restart_particles, index_now
 use phys_module, only: ns_R, ns_Z, ns_phi, ns_radius, ns_amplitude
@@ -176,18 +176,6 @@ jorek_feedback = new_projection(sim%fields%node_list, sim%fields%element_list, &
 
 aux_node_list => jorek_feedback%node_list
 
-if (use_ncs) then
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 3))
-elseif (use_pcs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 1))
-elseif (use_ccs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 4))
-elseif (use_rcs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 5))
-else
-  stop 'define use_ncs, use_pcs or use_ccs'
-endif
-
 jorek_feedback%rhs = 0.d0
 
 ! For proper timestepping, the projections need to be defined before the jorek timestepper
@@ -233,7 +221,7 @@ use mod_random_seed
 use mod_interp,  only: mode_moivre, interp_RZ
 use mod_jorek_timestepping
 use mod_basisfunctions
-use phys_module, only: tstep, use_ncs, use_pcs, use_ccs, use_rcs
+use phys_module, only: tstep, use_pcs, use_ccs, use_rcs
 use phys_module, only: CENTRAL_MASS, CENTRAL_DENSITY
 use constants,   only: MU_ZERO, ATOMIC_MASS_UNIT, K_BOLTZ, EL_CHG
 use mod_integrals3D, only: int3d_new
@@ -386,13 +374,13 @@ do while (.not. sim%stop_now)
 #ifdef __GFORTRAN__
     !$omp parallel do default(shared) &
     !$omp shared(sim, n_particles, n_steps, timesteps, rng, particle_start_time, &
-    !$omp        use_rcs, use_ncs, use_pcs, use_ccs, aux_node_list,                         &
+    !$omp        use_rcs, use_pcs, use_ccs, aux_node_list,                         &
     !$omp        rho_norm, t_norm, v_norm, E_norm, M_norm, N_norm, &
     !$omp        CENTRAL_DENSITY, CENTRAL_MASS)                    &
 #else
     !$omp parallel do default(none) &
     !$omp shared(sim, particles, n_particles, n_steps, timesteps, rng, particle_start_time, &
-    !$omp        use_rcs, use_ncs, use_pcs, use_ccs, aux_node_list,                         &
+    !$omp        use_rcs, use_pcs, use_ccs, aux_node_list,                         &
     !$omp        rho_norm, t_norm, v_norm, E_norm, M_norm, N_norm, &
     !$omp        CENTRAL_DENSITY, CENTRAL_MASS)                    &
 #endif

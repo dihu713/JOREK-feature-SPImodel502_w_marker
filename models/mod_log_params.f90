@@ -1043,7 +1043,6 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
   write(*,LOGI_FMT) 'init_particles_only,  ',init_particles_only     
   write(*,INTG_FMT) 'find_RZ_nearby_iter,  ',find_RZ_nearby_iter    
   write(*,REAL_FMT) 'find_RZ_nearby_tol,   ',find_RZ_nearby_tol    
-  write(*,LOGI_FMT) 'use_ncs,            ',use_ncs     
   write(*,LOGI_FMT) 'use_rcs,            ',use_rcs     
   write(*,LOGI_FMT) 'use_ccs,            ',use_ccs    
   write(*,LOGI_FMT) 'use_pcs,            ',use_pcs

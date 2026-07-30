@@ -204,7 +204,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 filter_perp,    filter_hyper,    filter_par,        &
                 filter_perp_n0, filter_hyper_n0, filter_par_n0,     &
                 use_kn_cx, use_kn_sputtering, use_kn_ionisation,    &
-                use_ncs, use_pcs, use_ccs, use_marker, use_rcs,     &
+                use_pcs, use_ccs, use_marker, use_rcs,              &
                 apply_dirichlet_proj, restart_particles,            &
                 proj_collection_period,                             &
                 part_group_configs, part_groups_in_use, valves,     &
