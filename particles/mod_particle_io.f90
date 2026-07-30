@@ -335,7 +335,7 @@ use_hdf5_access_properties,collective_mpio_in,mpi_comm_in,mpi_info_in)
       if(allocated(P_imp_arr)) call HDF5_array2D_saving_native_or_gatherv(&
       file_id,P_imp_arr,size(P_imp_arr,1),n_particles_per_group,trim(group_name)//"P_imp",&
       use_gatherv_mpio,dim2_all_tasks=n_particles_glob(:,ii),&
-      displs=particle_displacement,mpi_rank=sim%my_id,n_cpu=sim%n_cpu,&
+      displs=particle_displacement,mpi_rank=sim%my_id,n_mpi=sim%n_mpi,&
       mpi_comm_loc=mpi_comm_loc,start=[i0_HSIZE_T,n_particles_offset],&
       use_hdf5_parallel_in=use_hdf5_parallel,mpio_collective_in=collective_mpio_loc)
       
