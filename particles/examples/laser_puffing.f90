@@ -27,7 +27,6 @@ use phys_module, only: use_puffing, fueling_rate, valve_r, R_laser_loc, Z_laser_
                        phys_particles_puff
 use constants,   only: MU_ZERO, ATOMIC_MASS_UNIT, K_BOLTZ, EL_CHG
 
-use mod_particle_sputtering, only: particle_sputter, sample_fluid_particle_energy
 use mod_projection_functions, only: proj_f_combined_density, &
                                     proj_f_combined_energy, proj_f_combined_par_momentum
 use mod_particle_puffing
@@ -42,7 +41,6 @@ type(pcg32_rng), dimension(:), allocatable        :: rng
 type(count_action)                                :: counter
 type(projection), target                          :: jorek_feedback, project_density
 type(jorek_timestep_action), target               :: jorek_stepper
-type(particle_sputter)                            :: D_sputter_source
 type(type_edge_domain), allocatable, dimension(:) :: edge_domains
 type(edge_elements)                               :: D_edge
 type(laser_puffing)                               :: gas_puff
@@ -654,29 +652,6 @@ end do
 
 
 end subroutine
-
-function initialise_sputtering(node_list, element_list, n_reflect) result(D_sputter_source)
-
-  use mod_edge_domain
-  use mod_edge_elements
-
-  type(type_node_list), intent(in)    :: node_list
-  type(type_element_list)             :: element_list
-  type(particle_sputter)              :: D_sputter_source
-  integer                             :: n_reflect
-  type(type_edge_domain), allocatable, dimension(:) :: edge_domains
-
-  ! number of particles to sputter per species (should be renormalized to yield)
-
-  call find_edge_domains(node_list,element_list, edge_domains)
-
-  call D_edge%prepare(node_list, element_list, edge_domains, nsub=6, nsub_toroidal=1)
-
-  ! target group, number of particles per mpi task, densities, Zs, basename
-  D_sputter_source = particle_sputter(D_edge, 1, n_reflect, basename='D_reflect')
-  D_sputter_source%use_Yn_func = .false.
-
-end function
 
 
 pure function f_psi_inside(n, P, grad_P) result(f)
