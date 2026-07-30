@@ -68,7 +68,7 @@ integer :: n_puff, n_puffing_times
 ! Start up MPI, jorek
 call sim%initialize(num_groups=1)
 
-n_particles_local = int(n_particles/sim%n_cpu) 
+n_particles_local = int(n_particles/sim%n_mpi)
 timesteps         = tstep_particles
 
 ! --- Read ADAS data and generate coronal equilibrium is needed
@@ -88,7 +88,7 @@ fueling_rate = physical_particles / puffingtime
 if (use_puffing) then
   n_puffing_times = int(puffingtime/puffing_timestep)
   n_puff = n_particles_local / n_puffing_times
-  gas_puff = laser_puffing(n_puff, fueling_rate/(real(sim%n_cpu,8)), &
+  gas_puff = laser_puffing(n_puff, fueling_rate/(real(sim%n_mpi,8)), &
                            valve_r, R_laser_loc, Z_laser_loc, phi=PHI_laser_loc)
   if (puff_starttime .eq. 0.d0) puff_starttime = sim%time
 else

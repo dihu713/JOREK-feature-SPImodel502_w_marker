@@ -66,7 +66,7 @@ call sim%initialize(num_groups=1)
 !call sim%initialize(num_groups=0)
 !call get_command_argument(1, part_file)
 
-n_particles_local = int(n_particles/sim%n_cpu) 
+n_particles_local = int(n_particles/sim%n_mpi)
 timesteps         = tstep_particles
 
 ! --- Read ADAS data and generate coronal equilibrium is needed
@@ -407,7 +407,7 @@ do while (.not. sim%stop_now)
       if (((t_now - t_ns(i_inj)) * t_norm + L_tube/(3.d0 * c0_gas)) .gt. 0.0) spi_source_imp = spi_source_imp + ns_amplitude(i_inj)
     enddo
   endif
-  spi_source_imp_local = spi_source_imp / sim%n_cpu
+  spi_source_imp_local = spi_source_imp / sim%n_mpi
   n_particles_add_local =  int(spi_source_imp_local * (real(n_steps,8) * timesteps) / weight) 
 
   if ((spi_source_imp_local* (real(n_steps,8) * timesteps)) > 1.d14)  &
