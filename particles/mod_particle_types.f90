@@ -934,7 +934,7 @@ Bnorm_k_arr,E_k_arr,P_imp_arr,dAstar_k_arr)
 
     type is (particle_marker)
     !$omp parallel do default(none) private(ii) firstprivate(n_particles) & 
-    !$omp shared(v_2d_arr, P_imp_arr, particle_list)
+    !$omp shared(v_2d_arr, P_imp_arr, Z_particles, particle_list)
     do ii=1, n_particles
       if(present(v_2d_arr))       then; if(allocated(v_2d_arr))       p(ii)%V_prev     = v_2d_arr(:,ii);        endif;
       if(present(P_imp_arr))      then
