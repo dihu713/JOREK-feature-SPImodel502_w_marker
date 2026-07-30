@@ -66,7 +66,7 @@ call with(sim, proj)
 call sim%finalize
 contains
 !> Interpolate the parallel electric field at the particle position
-pure function proj_q_homma(sim, group, particle)
+function proj_q_homma(sim, group, particle)
   use constants
   use mod_collisions
   use mod_ionisation_recombination
