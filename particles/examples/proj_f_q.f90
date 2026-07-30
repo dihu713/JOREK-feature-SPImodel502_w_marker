@@ -75,7 +75,7 @@ pure function proj_q_homma(sim, group, particle)
   class(particle_base), intent(in) :: particle
   real*8 :: proj_q_homma, E(3), B(3), psi, U, q(3)
   real*8 :: n_e, T_e, grad_T_e(3) ! temperature and gradient in [K]
-  call sim%fields%calc_NeTe(sim%time, particle%i_elm, particle%st, particle%x(3),n_e, T_e, grad_T_e)
+  call sim%fields%calc_NeTe(sim%time, particle%i_elm, particle%st, particle%x(3), n_e=n_e, T_e=T_e, grad_T_e=grad_T_e)
   call sim%fields%calc_EBpsiU(sim%time, particle%i_elm, particle%st, particle%x(3), &
       E, B, psi, U)
   q = q_homma2013(T_e*K_BOLTZ, grad_T_e*K_BOLTZ, B, n_e, 2.5d0, 1_1)

@@ -71,7 +71,7 @@ if (.not. restart) then
   sim%groups(1)%mass = atomic_weights(74) !< atomic mass units
 
   do i=1,1
-    allocate(particle_kinetic_leapfrog::sim%groups(i)%particles(n_particles/sim%n_cpu))
+    allocate(particle_kinetic_leapfrog::sim%groups(i)%particles(n_particles/sim%n_mpi))
 
     sim%groups(i)%particles%i_elm = 0 
     if (old_init) then
@@ -149,7 +149,7 @@ do while (.not. sim%stop_now)
 
           if (charge_state_change) then
             ! Update charge based on ionisation coefficients
-            call sim%fields%calc_NeTe(t, particles(j)%i_elm, particles(j)%st, particles(j)%x(3), n_e, T_e, grad_T_e)
+            call sim%fields%calc_NeTe(t, particles(j)%i_elm, particles(j)%st, particles(j)%x(3), n_e=n_e, T_e=T_e, grad_T_e=grad_T_e)
             call rng(i_rng)%next(ran)
             particles(j)%q = int(new_charge(int(particles(j)%q,4), adas, log10(n_e), log10(T_e), timesteps(i), ran(1:2)),1)
           end if
