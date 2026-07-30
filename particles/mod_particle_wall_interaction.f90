@@ -1134,7 +1134,7 @@ subroutine fluid2part_action(this, sim)
     !$omp do schedule(static,1)
     do j=1,n_supers_loc
       !> make a new particle which at the end of the do loop will be written into a free particle in the array
-      call initialize_particle_to_zero(particle)
+      call initialize_particle_to_zero(particle,Z)
 
       particle%q = int(q,1)
       particle%i_elm = i_elm_sampled(j)
