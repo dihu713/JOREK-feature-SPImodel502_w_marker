@@ -155,8 +155,6 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 use_kn_cx, use_kn_sputtering, use_kn_ionisation,    &
                 use_pcs, use_ccs, use_pcs_full, use_rcs,            &
                 use_kn_recombination, use_kn_puffing,use_kn_line_radiation,  &
-                puff_rate, r_valve, R_valve_loc, Z_valve,           &
-                R_valve_loc2, Z_valve2, n_puff,                     &
                 apply_dirichlet_proj, part_group_configs,           &
                 part_groups_in_use, valves, fluid_configs,          &
                 cte_current_FB_fact, Z_xpoint_limit,                &
