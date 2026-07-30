@@ -213,7 +213,7 @@ real*8     :: fact_conservative_u = 1.d0
 real*8     :: visco_fact_old, visco_fact_new
 
 ! --- Fluid-kinetic coupling variables
-real*8     :: aux_rho0, aux_E0, aux_mom_par0
+real*8     :: aux_rho0, aux_E0, aux_mom_par0, aux_dEion_dt, aux_rad
 real*8     :: aux_E0_Ti, aux_E0_Te
 real*8     :: aux_P_par_re, aux_P_perp_re, aux_jre, aux_jre_ind
 
@@ -250,7 +250,6 @@ real*8, dimension(n_plane,n_var,n_gauss,n_gauss) :: eq_spp, eq_tpp
 real*8, dimension(n_plane,n_var,n_gauss,n_gauss) :: delta_g, delta_s, delta_t
 real*8, dimension(n_plane,n_aux_var,n_gauss,n_gauss) :: eq_aux_g, eq_aux_s, eq_aux_t, eq_aux_p ! make allocatable?
 real*8, dimension(n_plane,n_aux_var,n_gauss,n_gauss) :: delta_aux_g, delta_aux_s, delta_aux_t, delta_aux_p
-real*8     :: aux_rho0, aux_T0, aux_Vpar0, aux_dEion_dt, aux_rad
 real*8     :: aux_P0, aux_P0_s,  aux_P0_t, aux_P0_p, aux_q0, aux_jx0, aux_jy0, aux_jz0, aux_jz0_pcs
 
 real*8, dimension(n_tor,n_plane) :: HHZ, HHZ_p, HHZ_pp
@@ -353,6 +352,7 @@ eq_zT           = 0.d0
 
 aux_rho0  = 0.d0; aux_E0    = 0.d0; aux_mom_par0 = 0.d0
 aux_E0_Ti = 0.d0; aux_E0_Te = 0.d0;
+aux_dEion_dT = 0.0;  aux_rad = 0.0
 aux_P_par_re = 0.d0; aux_P_perp_re = 0.d0; aux_jre = 0.d0; aux_jre_ind = 0.d0
 
 ! --- full pressure tensor coupling terms
@@ -369,7 +369,6 @@ aux_BdivPI = 0.d0;      aux_BB2 = 0.d0
 amu_neo_prof   = 0.d0
 aki_neo_prof   = 0.d0
 
-aux_rho0  = 0.d0; aux_T0    = 0.d0; aux_Vpar0 = 0.d0; aux_dEion_dT = 0.0;  aux_rad     = 0.0
 aux_P0    = 0.d0; aux_P0_s  = 0.d0; aux_P0_t  = 0.d0; aux_P0_p     = 0.d0
 aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0      = 0.d0; aux_jz0_pcs = 0.d0
 
