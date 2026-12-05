@@ -954,7 +954,9 @@ endif
       do i=1,node_list%n_nodes
         node_list%node(i)%values(n_tor_tmp+1:n_tor,:,:)= 0.d0
         do j=n_tor_tmp+1, n_tor
-          node_list%node(i)%values(j,:,var_rho)= amplitude * node_list%node(i)%values(1,:,var_rho)
+          if (with_rho) then
+            node_list%node(i)%values(j,:,var_rho)= amplitude * node_list%node(i)%values(1,:,var_rho)
+          endif
 #ifdef WITH_TiTe
           node_list%node(i)%values(j,:,var_Ti)= amplitude * node_list%node(i)%values(1,:,var_Ti)
           node_list%node(i)%values(j,:,var_Te)= amplitude * node_list%node(i)%values(1,:,var_Te)
@@ -2048,42 +2050,57 @@ subroutine import_hdf5_restart(node_list, element_list, filename, format_rst, er
   endif
 
   if (index_start >= 1) then
-    if (allocated(xtime_radiation)) &
-      call tr_deallocate(xtime_radiation,"xtime_radiation",CAT_UNKNOWN)
-    call tr_allocate(xtime_radiation,1,index_start+nstep,"xtime_radiation",CAT_UNKNOWN)
-    call HDF5_array1D_reading(file_id,xtime_radiation,"xtime_radiation")
-    if (allocated(xtime_rad_power)) &
-      call tr_deallocate(xtime_rad_power,"xtime_rad_power",CAT_UNKNOWN)
-    call tr_allocate(xtime_rad_power,1,index_start+nstep,"xtime_rad_power",CAT_UNKNOWN)
-    call HDF5_array1D_reading(file_id,xtime_rad_power,"xtime_rad_power")
-    if (allocated(xtime_rad_cooling_power)) &
-    call tr_deallocate(xtime_rad_cooling_power,"xtime_rad_cooling_power",CAT_UNKNOWN)
-  call tr_allocate(xtime_rad_cooling_power,1,index_start+nstep,"xtime_rad_cooling_power",CAT_UNKNOWN)
-  call HDF5_array1D_reading(file_id,xtime_rad_cooling_power,"xtime_rad_cooling_power")
-    if (allocated(xtime_E_ion)) &
-      call tr_deallocate(xtime_E_ion,"xtime_E_ion",CAT_UNKNOWN)
-    call tr_allocate(xtime_E_ion,1,index_start+nstep,"xtime_E_ion",CAT_UNKNOWN)
-    call HDF5_array1D_reading(file_id,xtime_E_ion,"xtime_E_ion")
-    if (allocated(xtime_E_ion_power)) &
-      call tr_deallocate(xtime_E_ion_power,"xtime_E_ion_power",CAT_UNKNOWN)
-    call tr_allocate(xtime_E_ion_power,1,index_start+nstep,"xtime_E_ion_power",CAT_UNKNOWN)
-    call HDF5_array1D_reading(file_id,xtime_E_ion_power,"xtime_E_ion_power")
-    if (use_marker) then
-      if (allocated(xtime_Ne_imp)) &
-        call tr_deallocate(xtime_Ne_imp,"xtime_Ne_imp",CAT_UNKNOWN)
-      call tr_allocate(xtime_Ne_imp,1,index_start+nstep,"xtime_Ne_imp",CAT_UNKNOWN)
-      call H5Lexists_f(file_id,"xtime_Ne_imp",flag_exists,err_exists)
-      if (flag_exists .and. err_exists == 0) then
-        call HDF5_array1D_reading(file_id,xtime_Ne_imp,"xtime_Ne_imp")
-      else
-        xtime_Ne_imp = 0.d0
-        write(*,*) "Backward Compatibility: No xtime_Ne_imp history information found, assuming none."
-      end if
+    if (with_neutrals .or. with_impurities .or. use_rcs .or. use_marker) then
+      ! --- Radiation and ionization history is written to the restart file by these builds,
+      !     including the particle-based impurity radiation (kinetic particles with radiative
+      !     coupling: use_rcs; marker impurity particles: use_marker).
+      if (allocated(xtime_radiation)) &
+        call tr_deallocate(xtime_radiation,"xtime_radiation",CAT_UNKNOWN)
+      call tr_allocate(xtime_radiation,1,index_start+nstep,"xtime_radiation",CAT_UNKNOWN)
+      call HDF5_array1D_reading(file_id,xtime_radiation,"xtime_radiation")
+      if (allocated(xtime_rad_power)) &
+        call tr_deallocate(xtime_rad_power,"xtime_rad_power",CAT_UNKNOWN)
+      call tr_allocate(xtime_rad_power,1,index_start+nstep,"xtime_rad_power",CAT_UNKNOWN)
+      call HDF5_array1D_reading(file_id,xtime_rad_power,"xtime_rad_power")
+      if (allocated(xtime_rad_cooling_power)) &
+        call tr_deallocate(xtime_rad_cooling_power,"xtime_rad_cooling_power",CAT_UNKNOWN)
+      call tr_allocate(xtime_rad_cooling_power,1,index_start+nstep,"xtime_rad_cooling_power",CAT_UNKNOWN)
+      call HDF5_array1D_reading(file_id,xtime_rad_cooling_power,"xtime_rad_cooling_power")
+      if (allocated(xtime_E_ion)) &
+        call tr_deallocate(xtime_E_ion,"xtime_E_ion",CAT_UNKNOWN)
+      call tr_allocate(xtime_E_ion,1,index_start+nstep,"xtime_E_ion",CAT_UNKNOWN)
+      call HDF5_array1D_reading(file_id,xtime_E_ion,"xtime_E_ion")
+      if (allocated(xtime_E_ion_power)) &
+        call tr_deallocate(xtime_E_ion_power,"xtime_E_ion_power",CAT_UNKNOWN)
+      call tr_allocate(xtime_E_ion_power,1,index_start+nstep,"xtime_E_ion_power",CAT_UNKNOWN)
+      call HDF5_array1D_reading(file_id,xtime_E_ion_power,"xtime_E_ion_power")
+      if (use_marker) then
+        if (allocated(xtime_Ne_imp)) &
+          call tr_deallocate(xtime_Ne_imp,"xtime_Ne_imp",CAT_UNKNOWN)
+        call tr_allocate(xtime_Ne_imp,1,index_start+nstep,"xtime_Ne_imp",CAT_UNKNOWN)
+        call H5Lexists_f(file_id,"xtime_Ne_imp",flag_exists,err_exists)
+        if (flag_exists .and. err_exists == 0) then
+          call HDF5_array1D_reading(file_id,xtime_Ne_imp,"xtime_Ne_imp")
+        else
+          xtime_Ne_imp = 0.d0
+          write(*,*) "Backward Compatibility: No xtime_Ne_imp history information found, assuming none."
+        end if
+      endif
+      if (allocated(xtime_P_ei)) &
+        call tr_deallocate(xtime_P_ei,"xtime_P_ei",CAT_UNKNOWN)
+      call tr_allocate(xtime_P_ei,1,index_start+nstep,"xtime_P_ei",CAT_UNKNOWN)
+      call HDF5_array1D_reading(file_id,xtime_P_ei,"xtime_P_ei")
+    else
+      ! --- Background-impurity radiation only (no fluid radiation/ionization terms and no
+      !     particle coupling): the radiation/ionization history is not part of the restart
+      !     file, so (re)initialise the radiation power history to zero.
+      if (allocated(xtime_rad_power)) &
+        call tr_deallocate(xtime_rad_power,"xtime_rad_power",CAT_UNKNOWN)
+
+      call tr_allocate(xtime_rad_power,1,index_start+nstep, &
+                       "xtime_rad_power",CAT_UNKNOWN)
+      xtime_rad_power = 0.d0
     endif
-    if (allocated(xtime_P_ei)) &
-      call tr_deallocate(xtime_P_ei,"xtime_P_ei",CAT_UNKNOWN)
-    call tr_allocate(xtime_P_ei,1,index_start+nstep,"xtime_P_ei",CAT_UNKNOWN)
-    call HDF5_array1D_reading(file_id,xtime_P_ei,"xtime_P_ei")
   end if
 
   if (using_spi .and. restart_spi) then
@@ -2464,7 +2481,9 @@ subroutine import_hdf5_restart(node_list, element_list, filename, format_rst, er
         do m=2,n_tor
           if ( new_mode(m) .eq. 1 ) then
           node_list%node(i)%values(m,:,:) = 0.d0
-          node_list%node(i)%values(m,:,var_rho)   = amplitude * node_list%node(i)%values(1,:,var_rho)
+          if (with_rho) then
+            node_list%node(i)%values(m,:,var_rho)   = amplitude * node_list%node(i)%values(1,:,var_rho)
+          endif
 #ifdef WITH_TiTe
           node_list%node(i)%values(m,:,var_Ti)   = amplitude * node_list%node(i)%values(1,:,var_Ti)
           node_list%node(i)%values(m,:,var_Te)   = amplitude * node_list%node(i)%values(1,:,var_Te)
