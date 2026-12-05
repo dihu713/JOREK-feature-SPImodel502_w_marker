@@ -1,5 +1,5 @@
-!> Contains an implementation of the binary collision model, which samples a particle
-!> from a background plasma described by a temperature, background flow and temperature
+!> Contains an implementation of the binary collision model for impurities colliding with the background plasma.
+!> The implemenation samples a particle from a background plasma described by a temperature, background flow and temperature
 !> gradient. See Y. Homma, A. Hatayama / JCP 231 (2012)
 module mod_collisions
   implicit none
@@ -7,11 +7,13 @@ module mod_collisions
   public :: collide_particles
   public :: coulomb_logarithm
   public :: q_homma2013
+  public :: q_homma2020
   public :: sample_velocity_dist_magnetized
   public :: sample_velocity_dist_unmagnetized
 contains
 
-
+!> returns the coulomb logarithm to be used for impurity collisions
+!> TODO: should probably be consolidated and centralised with other implementations of coulomb_log calculations 
 pure function coulomb_logarithm(kT, n_i, q_a, q_b, m_a, m_b)
   use constants, only: PI, EPS_ZERO, ATOMIC_MASS_UNIT, EL_CHG
   real*8, intent(in) :: kT !< Temperature [J]
@@ -24,7 +26,6 @@ pure function coulomb_logarithm(kT, n_i, q_a, q_b, m_a, m_b)
       4 * PI * EPS_ZERO * ((m_a * m_b)/(m_a + m_b)) * ATOMIC_MASS_UNIT * &
       kT / (m_b * ATOMIC_MASS_UNIT) / &
       (real(q_a,8) * real(q_b,8) * EL_CHG**2))
-! coulomb_logarithm = 15.d0 ! for Homma JCP 2013 benchmark
 ! We should probably use a simpler parametrisation for performance reasons
 end function coulomb_logarithm
 
@@ -57,7 +58,14 @@ pure subroutine collide_particles(u, q_a, m_a, v_a, q_b, m_b, v_b, n_b, coulomb_
   Du = real(int(q_a,4)**2 * int(q_b,4)**2,8) * EL_CHG**4 * n_b * coulomb_logarithm / &
       (8.d0 * PI * EPS_ZERO**2 * (m_a*m_b/(m_a+m_b))**2 * ATOMIC_MASS_UNIT**2 * (nv**3))
 
-  xi = boxmueller_transform(u(1:2))*sqrt(Du*dt)
+
+  if (Du * dt .lt. 1d0) then
+    xi = boxmueller_transform(u(1:2))*sqrt(Du*dt)
+  else
+    xi = tan(u(1) * PI/2.d0)
+  endif
+
+  !xi = boxmueller_transform(u(1:2))*sqrt(Du*dt)
   sin_theta = 2.d0*xi(1)/(1.d0+xi(1)**2)
   one_minus_cos_theta = 2.d0*xi(1)**2/(1.d0+xi(1)**2)
   !theta = 2.d0*atan(xi(1))
@@ -77,11 +85,9 @@ pure subroutine collide_particles(u, q_a, m_a, v_a, q_b, m_b, v_b, n_b, coulomb_
   v_b = v_b - (m_a/(m_a+m_b))*delta_v
 end subroutine collide_particles
 
-
-
 !> Calculate the heat flux density q as in the Homma 2013 JCP paper for use with sample_velocity_dist_magnetized
 !> The parallel component is in the B_hat direction. The perpendicular component is in the direction
-!> of the temperature gradient. The diamagnetic firection is perpendicular to these two.
+!> of the temperature gradient. The diamagnetic direction is perpendicular to these two.
 !>
 !> This makes a few assumptions:
 !> * Collisional background plasma (no neo or anomalous transport)
@@ -117,6 +123,9 @@ pure function q_homma2013(kT, grad_kT, B, n_b, m_b, q_b) result(q)
         kT, n_b, q_b, q_b, m_b, m_b &
       ))
 
+      ! tau_b = 12*pi*sqrt(pi)*EPS_ZERO**2 * sqrt(m_b*ATOMIC_MASS_UNIT) * (kT*sqrt(kT)) / &
+      ! (n_b * real(int(q_b, 4)**4) * EL_CHG**4 * 15)    ! force coulomb log to 15 for homma test
+
   B_hat = B/norm2(B)
   Omega_b = real(q_b,4) * EL_CHG * norm2(B) / (m_b * ATOMIC_MASS_UNIT)
 
@@ -131,6 +140,54 @@ pure function q_homma2013(kT, grad_kT, B, n_b, m_b, q_b) result(q)
        - K_perp * grad_kT_perp)
 end function q_homma2013
 
+!> HOMMA 2020 https://doi.org/10.1088/1741-4326/ab7537
+! free streaming (FS) energy flux.
+!This is a low collisionality correction on homma 2013
+!> Only the parallel Spitzer-Härm heatflux is corrected with a free-parameter
+! choose alpha between 0.3 and 2.0
+pure function q_homma2020(kT, grad_kT, B, n_b, m_b, q_b,alpha) result(q)
+  use constants
+  use mod_sampling, only: cross_product
+  real*8, intent(in) :: kT, grad_kT(3) !< local temperature [J] and gradient in RZPhi space [J/m]
+  real*8, intent(in) :: B(3) !< Local magnetic field vector [T]
+  real*8, intent(in) :: n_b !< Local background density [m^-3]
+  real*8, intent(in) :: m_b !< Background ion mass [u]
+  integer*1, intent(in) :: q_b !< Background ion charge state [e]
+  real*8, intent(in) :: alpha !< free-parameter determines the upper limit of free-streaming heatflux [-]
+  real*8 :: q(3) !< Heat flux density vector [W/m^2]
+
+
+  real*8 :: tau_b !< characteristic collision time of background ion [s]
+  real*8 :: K_par, K_dia, K_perp !< parallel, diamagnetic and perpendicular heat conductivities [m^-1 s^-1]
+  real*8 :: Omega_b !< Gyrofrequency [rad/s]
+  real*8 :: B_hat(3) !< Unit vector in the direction of magnetic field
+  real*8 :: grad_kT_perp(3) !< perpendicular gradient of kT [J/m]
+  real*8 :: q_SH,q_FS(3) !< parallel heat flux density scalar and vector [W/m^2]
+  real*8 :: v_thermal ! background thermal velocity [m/s]
+
+  tau_b = 12*pi*sqrt(pi)*EPS_ZERO**2 * sqrt(m_b*ATOMIC_MASS_UNIT) * (kT*sqrt(kT)) / &
+      (n_b * real(int(q_b, 4)**4) * EL_CHG**4 * coulomb_logarithm( &
+        kT, n_b, q_b, q_b, m_b, m_b &
+      ))
+
+  B_hat = B/norm2(B)
+  Omega_b = real(q_b,4) * EL_CHG * norm2(B) / (m_b * ATOMIC_MASS_UNIT)
+
+  K_par = 3.9d0 * n_b * kT * tau_b / (m_b * ATOMIC_MASS_UNIT)
+  K_dia = 5d0   * n_b * kT / (2.d0 * m_b * ATOMIC_MASS_UNIT * Omega_b)
+  K_perp = 2.d0 * n_b * kT / (m_b * ATOMIC_MASS_UNIT * Omega_b**2 * tau_b)
+
+  grad_kT_perp = grad_kT - dot_product(grad_kT, B_hat)*B_hat
+
+  v_thermal = sqrt(kT/(m_b*ATOMIC_MASS_UNIT)) ! background thermal velocity [m/s]
+  q_SH = - K_par * dot_product(grad_kT, B_hat)  ! spitzer harm heatflux in parallel direction (written as scalar) [W/m^2]
+  q_FS(:) = 1.d0/( 1+ abs(q_SH) /(alpha * n_b * kT  * v_thermal )) * q_SH * B_hat ! parallel free-streaming heat flux (written as vector) [W/m^2]
+
+
+  q = (q_FS  &
+       + K_dia * cross_product(B_hat, grad_kT_perp) &
+       - K_perp * grad_kT_perp)
+end function q_homma2020
 
 !> Two variants of this subroutine exist, one for magnetized plasmas and one for unmagnetized plasmas.
 !> In the first case we use Homma JCP 2013
@@ -151,7 +208,7 @@ subroutine sample_velocity_dist_magnetized(n, u, ktb, q, n_b, m_b, q_b, v_b, w_1
   real*8 :: v_thermal, A
   integer :: i
 
-  v_thermal = sqrt(kTb/(m_b*ATOMIC_MASS_UNIT)) ! [m/s]
+  v_thermal = sqrt(kTb/(m_b*ATOMIC_MASS_UNIT)) ! [m/s] 
   ! A was \(\frac{m_b}{n_b}\frac{1}{(kT_b)^2} \)   [s^4/kg/m]
   ! we multiply A by v_thermal = \(\sqrt{kT_b}{m_b}\) to make w dimensionless
   ! A becomes \(\frac{\sqrt{m_b}}{n_b}\frac{1}{(kT_b)^{3/2}} \) [s^3/kg == m^2/W]
@@ -165,12 +222,10 @@ subroutine sample_velocity_dist_magnetized(n, u, ktb, q, n_b, m_b, q_b, v_b, w_1
     w_1(:,i) = w_1(:,i) * v_thermal + v_b
     if (isnan(w_1(1,i)) .or. isnan(w_1(2,i)) .or. isnan(w_1(3,i))) then
       write(*,*) u(:,i), w_1(:,i)
-      call sample_distorted_maxwellian_debug(n, u, A, q, w_1)
+      call sample_distorted_maxwellian(n, u, A, q, w_1)
     end if
   end do
 end subroutine sample_velocity_dist_magnetized
-
-
 
 !> sample n particles from the distorted maxwellian with ktb and grad_ktb, and mean flow v_b.
 !>
@@ -205,9 +260,6 @@ subroutine sample_velocity_dist_unmagnetized(n, u, coulomb_logarithm, ktb, grad_
     w_1(:,i) = w_1(:,i) * v_thermal + v_b
   end do
 end subroutine sample_velocity_dist_unmagnetized
-
-
-
 
 !> Sample from a distribution of the form
 !> 
@@ -254,15 +306,15 @@ pure subroutine sample_distorted_maxwellian(n, u, A, q, w_1)
   y = q(2)
   z = q(3)
   xy2 = norm2([x,y])
-  rho = norm2([x,y,z])
+  rho = norm2([x,y,z]) ! sqrt(x^2+y^2+z^2) = 0 if q = 0
   ! Create transformation matrix in a more efficient way
   T2_1(:,1) = [(x*z)/(xy2*rho), (y*z)/(xy2*rho), -xy2/rho]
   T2_1(:,2) = [-y/xy2, x/xy2, 0.d0]
-  T2_1(:,3) = [x/rho,y/rho,z/rho]
+  T2_1(:,3) = [x/rho,y/rho,z/rho] ! SVEN: if q=0 we divide by ZERO, that's why x>0. so never zero
   ! Reset the norm for use later
   rho = norm2(q)
 
-  ! 4.2.3
+  ! 4.2.3 <--- these numbers refers to sections in the Y. Homma, A. Hatayama / JCP 231 (2012) paper
   ! Get 4 uniform random numbers on [0,1]
   ! Transform them into gaussian numbers
   do i=1,n
@@ -291,8 +343,7 @@ pure subroutine sample_distorted_maxwellian(n, u, A, q, w_1)
   ! 4.2.5
   phi_2 = TWOPI*u(6,:)
   sin_theta_2 = sqrt(1.d0-min(cos_theta_2**2, 1d0)) ! cap cos_theta_2^2 here
-  ! because sometimes it ends up to be something like 1.0000000000002 due to
-  ! floating point bullshit
+  ! because sometimes it ends up to be something like 1.0000000000002 due to floating point errors
 
   ! 4.2.6
   do i=1,n
@@ -302,79 +353,4 @@ pure subroutine sample_distorted_maxwellian(n, u, A, q, w_1)
   end do
 end subroutine sample_distorted_maxwellian
 
-
-
-subroutine sample_distorted_maxwellian_debug(n, u, A, q, w_1)
-  use constants, only: TWOPI, EL_CHG
-  use mod_sampling
-
-  integer, intent(in)                :: n !< number of particles to sample
-  real*8, dimension(6,n), intent(in) :: u !< uniformly distributed random numbers
-  real*8, intent(in), dimension(3)   :: q !< local heat flux vector in [W/m^2]
-  real*8, intent(in)                 :: A !< Distortion coefficient A
-  real*8, intent(out), dimension(3,n):: w_1 !< Sampled particle velocities, in units of v_thermal
-
-  real*8 :: w_mag(n), w(4,n), alpha(n), R(n)
-  real*8 :: cos_theta_2(n), phi_2(n), sin_theta_2(n)
-  real*8 :: T2_1(3,3)
-  real*8 :: x, y, z, xy2, rho ! components of grad_kTb, after adding a small x-component
-  integer :: i
-
-  ! preparation
-  x = sign(max(abs(q(1)), 1d-8*EL_CHG), q(1)) ! add a small component so this works for grad_Ktb = 0
-  y = q(2)
-  z = q(3)
-  xy2 = norm2([x,y])
-  rho = norm2([x,y,z])
-  ! Create transformation matrix in a more efficient way
-  T2_1(:,1) = [(x*z)/(xy2*rho), (y*z)/(xy2*rho), -xy2/rho]
-  T2_1(:,2) = [-y/xy2, x/xy2, 0.d0]
-  T2_1(:,3) = [x/rho,y/rho,z/rho]
-  ! Reset the norm for use later
-  rho = norm2(q)
-
-  ! 4.2.3
-  ! Get 4 uniform random numbers on [0,1]
-  ! Transform them into gaussian numbers
-  do i=1,n
-    w(:,i) = boxmueller_transform(u(1:4,i))
-  end do
-  ! Get a Chi^2_3-distributed number by summing their squares
-  ! and take the square root (here implemented as norm2)
-  w_mag = norm2(w(1:3,:),dim=1)! in units of v_thermal
-
-  ! 4.2.4
-  ! Removed the divide by v_thermal, multiply later
-  alpha = A * (1.d0 - w_mag**2/(5.d0)) * w_mag * rho
-  R = u(5,:)
-  write(*,*) 'alpha=', alpha
-  ! create a single expression for all cases so we don't need if-statements
-  ! Expression verified against piecewise expression from paper:
-  ! R=0.5, alpha=-1,1
-  ! Manipulate[Plot[{Min[(Sqrt[4 Abs[α] R + (1 - Abs[α])^2] - 1)/Abs[α], 2 Sqrt[R] - 1]*Sign[α],
-  !  Piecewise[{{2R-1,α==0},{(Sqrt[4 α R + (1-α)^2]-1)/α, 0 < α ≤ 1}, {2Sqrt[R]-1, α>1},
-  !                         {(Sqrt[-4α R + (1+α)^2]-1)/α, -1 ≤ α<0}, {1-2Sqrt[R],α< -1}}]
-  ! },{α, -1.5, 1.5}], {R,0,1}]
-  ! Mistake here with preferential sign of alpha
-  cos_theta_2 = 2.d0*R-1.d0 ! default case, where(abs(alpha) .lt. 1d-10)
-  where(abs(alpha) .gt. 1.d0) cos_theta_2 = sign(2.d0*sqrt(R)-1.d0,alpha)
-  where(abs(alpha) .le. 1.d0 .and. abs(alpha) .gt. 1d-10) cos_theta_2 = (sqrt(4.d0*abs(alpha)*R + (1.d0-abs(alpha))**2) - 1.d0)/alpha
-  write(*,*) 'cos(theta)=', cos_theta_2
-
-  ! 4.2.5
-  phi_2 = TWOPI*u(6,:)
-  write(*,*) min(cos_theta_2**2, 1d0)
-  write(*,*) 'sin(theta)^2=', 1.d0-min(cos_theta_2**2, 1d0)
-  write(*,*) 'sin(theta)=', sqrt(1.d0-min(cos_theta_2**2, 1d0))
-  sin_theta_2 = sqrt(1.d0-min(cos_theta_2**2, 1d0)) ! cap cos_theta_2 here
-  ! because sometimes it ends up to be -1.0000000000002 due to floating point
-  ! bullshit
-
-  ! 4.2.6
-  do i=1,n
-    w_1(:,i) = matmul(T2_1, &
-      w_mag(i)*[sin_theta_2(i)*cos(phi_2(i)), sin_theta_2(i)*sin(phi_2(i)), cos_theta_2(i)] &
-    )
-  end do
-end subroutine sample_distorted_maxwellian_debug
 end module mod_collisions

@@ -11,11 +11,11 @@ use mod_event
 use mod_project_particles
 use mod_jorek_timestepping
 use mod_random_seed
-use mod_interp, only: mode_moivre, interp_RZ
+use mod_interp, only: mode_moivre, interp_RZ, interp_PRZ
 use mod_impurity, only: init_imp_adas
 use mod_basisfunctions
 use nodes_elements
-use phys_module, only: n_particles, nstep_particles, nsubstep_particles, tstep_particles, use_ncs, use_pcs, use_ccs
+use phys_module, only: n_particles, nstep_particles, nsubstep_particles, tstep_particles, use_pcs, use_ccs
 use phys_module, only: filter_perp, filter_hyper, filter_par, filter_perp_n0, filter_hyper_n0, filter_par_n0
 use phys_module, only: use_rcs, restart_particles, index_now
 use phys_module, only: ns_R, ns_Z, ns_phi, ns_radius, ns_amplitude
@@ -27,7 +27,6 @@ use phys_module, only: use_puffing, fueling_rate, valve_r, R_laser_loc, Z_laser_
                        phys_particles_puff
 use constants,   only: MU_ZERO, ATOMIC_MASS_UNIT, K_BOLTZ, EL_CHG
 
-use mod_particle_sputtering, only: particle_sputter, sample_fluid_particle_energy
 use mod_projection_functions, only: proj_f_combined_density, &
                                     proj_f_combined_energy, proj_f_combined_par_momentum
 use mod_particle_puffing
@@ -42,7 +41,6 @@ type(pcg32_rng), dimension(:), allocatable        :: rng
 type(count_action)                                :: counter
 type(projection), target                          :: jorek_feedback, project_density
 type(jorek_timestep_action), target               :: jorek_stepper
-type(particle_sputter)                            :: D_sputter_source
 type(type_edge_domain), allocatable, dimension(:) :: edge_domains
 type(edge_elements)                               :: D_edge
 type(laser_puffing)                               :: gas_puff
@@ -70,7 +68,7 @@ integer :: n_puff, n_puffing_times
 ! Start up MPI, jorek
 call sim%initialize(num_groups=1)
 
-n_particles_local = int(n_particles/sim%n_cpu) 
+n_particles_local = int(n_particles/sim%n_mpi)
 timesteps         = tstep_particles
 
 ! --- Read ADAS data and generate coronal equilibrium is needed
@@ -90,7 +88,7 @@ fueling_rate = physical_particles / puffingtime
 if (use_puffing) then
   n_puffing_times = int(puffingtime/puffing_timestep)
   n_puff = n_particles_local / n_puffing_times
-  gas_puff = laser_puffing(n_puff, fueling_rate/(real(sim%n_cpu,8)), &
+  gas_puff = laser_puffing(n_puff, fueling_rate/(real(sim%n_mpi,8)), &
                            valve_r, R_laser_loc, Z_laser_loc, phi=PHI_laser_loc)
   if (puff_starttime .eq. 0.d0) puff_starttime = sim%time
 else
@@ -178,18 +176,6 @@ jorek_feedback = new_projection(sim%fields%node_list, sim%fields%element_list, &
 
 aux_node_list => jorek_feedback%node_list
 
-if (use_ncs) then
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 3))
-elseif (use_pcs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 1))
-elseif (use_ccs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 4))
-elseif (use_rcs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 5))
-else
-  stop 'define use_ncs, use_pcs or use_ccs'
-endif
-
 jorek_feedback%rhs = 0.d0
 
 ! For proper timestepping, the projections need to be defined before the jorek timestepper
@@ -232,10 +218,10 @@ use mod_project_particles
 use mod_ionisation_recombination, only: new_charge
 use mod_collisions
 use mod_random_seed
-use mod_interp,  only: mode_moivre, interp_RZ
+use mod_interp,  only: mode_moivre, interp_RZ, interp_PRZ
 use mod_jorek_timestepping
 use mod_basisfunctions
-use phys_module, only: tstep, use_ncs, use_pcs, use_ccs, use_rcs
+use phys_module, only: tstep, use_pcs, use_ccs, use_rcs
 use phys_module, only: CENTRAL_MASS, CENTRAL_DENSITY
 use constants,   only: MU_ZERO, ATOMIC_MASS_UNIT, K_BOLTZ, EL_CHG
 use mod_integrals3D, only: int3d_new
@@ -388,13 +374,13 @@ do while (.not. sim%stop_now)
 #ifdef __GFORTRAN__
     !$omp parallel do default(shared) &
     !$omp shared(sim, n_particles, n_steps, timesteps, rng, particle_start_time, &
-    !$omp        use_rcs, use_ncs, use_pcs, use_ccs, aux_node_list,                         &
+    !$omp        use_rcs, use_pcs, use_ccs, aux_node_list,                         &
     !$omp        rho_norm, t_norm, v_norm, E_norm, M_norm, N_norm, &
     !$omp        CENTRAL_DENSITY, CENTRAL_MASS)                    &
 #else
     !$omp parallel do default(none) &
     !$omp shared(sim, particles, n_particles, n_steps, timesteps, rng, particle_start_time, &
-    !$omp        use_rcs, use_ncs, use_pcs, use_ccs, aux_node_list,                         &
+    !$omp        use_rcs, use_pcs, use_ccs, aux_node_list,                         &
     !$omp        rho_norm, t_norm, v_norm, E_norm, M_norm, N_norm, &
     !$omp        CENTRAL_DENSITY, CENTRAL_MASS)                    &
 #endif
@@ -654,29 +640,6 @@ end do
 
 
 end subroutine
-
-function initialise_sputtering(node_list, element_list, n_reflect) result(D_sputter_source)
-
-  use mod_edge_domain
-  use mod_edge_elements
-
-  type(type_node_list), intent(in)    :: node_list
-  type(type_element_list)             :: element_list
-  type(particle_sputter)              :: D_sputter_source
-  integer                             :: n_reflect
-  type(type_edge_domain), allocatable, dimension(:) :: edge_domains
-
-  ! number of particles to sputter per species (should be renormalized to yield)
-
-  call find_edge_domains(node_list,element_list, edge_domains)
-
-  call D_edge%prepare(node_list, element_list, edge_domains, nsub=6, nsub_toroidal=1)
-
-  ! target group, number of particles per mpi task, densities, Zs, basename
-  D_sputter_source = particle_sputter(D_edge, 1, n_reflect, basename='D_reflect')
-  D_sputter_source%use_Yn_func = .false.
-
-end function
 
 
 pure function f_psi_inside(n, P, grad_P) result(f)

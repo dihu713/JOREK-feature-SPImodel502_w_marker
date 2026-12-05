@@ -80,7 +80,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 use_mumps, mumps_ordering,                          &
                 use_BLR_compression, epsilon_BLR, just_in_time_BLR, &
                 use_pastix, use_murge, use_murge_element, use_wsmp, &
-                refinement, force_central_node,    &
+                refinement, force_central_node,                     &
                 fix_axis_nodes, treat_axis,                         &
                 grid_to_wall, use_strumpack,                        &
                 adaptive_time, equil, bench_without_plot,           &
@@ -106,7 +106,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 V_0,V_1,V_coef, output_bnd_elements,                &
                 wall_file,                                          &
                 n_limiter, R_limiter, Z_limiter,                    &
-                first_target_point, last_target_point,		    &
+                first_target_point, last_target_point,              &
                 NEO, neo_file, aki_neo_const, amu_neo_const,        &
                 time_evol_scheme, corr_neg_temp_coef,               &
                 corr_neg_dens_coef, D_prof_neg, ZK_prof_neg,        &
@@ -122,14 +122,15 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 psi_offset_freeb, diag_coils, rmp_coils,            &
                 voltage_coils, vert_FB_amp, find_pf_coil_currents,  &
                 pastix_maxthrd, eta_ohmic, centralize_harm_mat,     &
-                vert_FB_amp_ts, vert_FB_gain, vert_pos_file,        & 
-                vert_FB_tact, start_VFB_ts, I_coils_max,            &
+                vert_FB_amp_ts, vert_FB_gain, axis_pos_file,        & 
+                rad_FB_amp_ts, rad_FB_gain,                         &
+                pos_FB_tact,  start_PFB_ts, I_coils_max,            &
                 autodistribute_modes, modes_per_family,             &
                 mode_families_modes, n_mode_families,               &
                 weights_per_family, autodistribute_ranks,           &
                 ranks_per_family,                                   &
                 use_manual_random_seed, manual_seed,                &
-                use_fixed_rng_value, fixed_rng_value                
+                use_fixed_rng_value, fixed_rng_value                                 
 
                 
 namelist /dommcoef/  R_domm, dcoef

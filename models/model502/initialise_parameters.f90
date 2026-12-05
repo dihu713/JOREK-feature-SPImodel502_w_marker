@@ -35,7 +35,8 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 SIG_up_leg_0, SIG_up_leg_1, SIG_up_priv,            &
                 SIG_outer, SIG_inner, SIG_theta_up,                 &
                 dPSI_outer, dPSI_inner, dPSI_up_priv,               &
-                nout, nout_projection, xr1, sig1, xr2, sig2,        &
+                nout, nout_projection, nout_particles,              &
+                xr1, sig1, xr2, sig2,                               &
                 R_begin, R_end, Z_begin, Z_end,                     &
                 R_geo, Z_geo, amin, mf, fbnd, fpsi, mode,           &
                 R_boundary, Z_boundary, psi_boundary, n_boundary,   &
@@ -61,6 +62,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 ZK_i_perp, ZK_e_perp, D_par, D_perp, D_perp_imp,    &
                 particlesource, heatsource_i, heatsource_e, tauIC,  &
                 eta_num, visco_num, visco_par_num, D_perp_num,      &
+                friction_par_num,                                   &
                 ZK_perp_num, Dn_perp_num, D_par_imp,                &
                 pellet_amplitude, pellet_R, pellet_Z, pellet_phi,   &
                 pellet_radius, pellet_sig, pellet_length,           &
@@ -155,14 +157,15 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 voltage_coils, vert_FB_amp, find_pf_coil_currents,  &
                 delta_psi_GS, newton_GS_fixbnd, newton_GS_freebnd,  &
                 pastix_maxthrd, eta_ohmic, centralize_harm_mat,     & 
-                n_particles, tstep_particles, nstep_particles,      &
+                tstep_particles, nstep_particles, n_particles,      &
                 nsubstep_particles, restart_particles,              &
                 filter_perp,    filter_hyper,    filter_par,        &
                 filter_perp_n0, filter_hyper_n0, filter_par_n0,     &
-                use_kn_cx, use_kn_sputtering, use_kn_ionisation,             &
-                use_ncs, use_pcs, use_ccs, use_marker,              &
-                vert_FB_amp_ts, vert_FB_gain, vert_pos_file,        & 
-                vert_FB_tact, start_VFB_ts, I_coils_max, rad_FB_amp,&
+                use_kn_cx, use_kn_sputtering, use_kn_ionisation,    &
+                use_pcs, use_ccs, use_marker,                       &
+                vert_FB_amp_ts, vert_FB_gain, axis_pos_file,        & 
+                rad_FB_amp_ts, rad_FB_gain,                         &
+                pos_FB_tact, start_PFB_ts, I_coils_max, rad_FB_amp, &
                 autodistribute_modes, modes_per_family,             &
                 mode_families_modes, n_mode_families,               &
                 weights_per_family, autodistribute_ranks,           &

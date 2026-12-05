@@ -31,7 +31,7 @@ module out_save_module
     use mod_parameters,  only: jorek_model, n_tor, n_plane, n_period
     use phys_module, only: tstep, heatsource, particlesource, &
          eta, eta_num, visco, visco_num, visco_par, visco_par_num, &
-         tauIC, gamma_sheath, numfmt
+         friction_par_num, tauIC, gamma_sheath, numfmt
     !type(type_node_list)   , intent(in) :: node_list
     !type(type_element_list), intent(in) :: element_list
     integer                , intent(in) :: Sindex_now
@@ -90,6 +90,8 @@ module out_save_module
     call HDF5_real_saving(file_id,visco_par,'BASIC_visco_par'//char(0))
     ! -> save : 'visco_par_num   '
     call HDF5_real_saving(file_id,visco_par_num,'BASIC_visco_par_num'//char(0))
+    ! -> save : 'friction_par_num   '
+    call HDF5_real_saving(file_id,friction_par_num,'BASIC_friction_par_num'//char(0))
     ! -> save : 'tauIC   '
     call HDF5_real_saving(file_id,tauIC,'BASIC_tauIC'//char(0))
     ! -> save : 'gamma_sheath   '

@@ -24,7 +24,7 @@ type, extends(action) :: jorek_timestep_action
   integer                                       :: istep !< index in timestep size array from namelist (not jorek timestep number!)
     !< MPI settings
   integer                                       :: my_id = 0
-  integer                                       :: n_cpu = 1  
+  integer                                       :: n_mpi = 1  
 
   logical                                       :: setup_done = .false. !< have we set up the solvers etc?
 #ifdef USE_FFTW
@@ -77,7 +77,6 @@ function new_jorek_timestep_action(auxiliary_node_list) result(new)
   if (present(auxiliary_node_list)) new%auxiliary_node_list => auxiliary_node_list
   new%istep = 1
   new%name = "JOREK timestep"
-  new%log = .true.
 end function new_jorek_timestep_action
 
 
@@ -98,6 +97,7 @@ subroutine setup_solvers(this, sim)
   use vacuum_equilibrium,   only: import_external_fields
   use mod_startup_teardown, only: sanity_checks
   use mod_log_params,       only: log_parameters
+  use mod_exchange_indices, only: exchange_indices
 
   implicit none
 
@@ -112,7 +112,7 @@ subroutine setup_solvers(this, sim)
   integer :: inode, ierr, i, block_size, n_masters
 
   write(*,*) 'setting up the solvers'
-  call tr_meminit(sim%my_id, sim%n_cpu)
+  call tr_meminit(sim%my_id, sim%n_mpi)
   call tr_resetfile()
 
   ! Initialize clock
@@ -147,7 +147,13 @@ subroutine setup_solvers(this, sim)
   call log_parameters(sim%my_id)
 
   ! Warn on doing stupid stuff
-  call sanity_checks(sim%my_id, sim%n_cpu, 7, 7) ! #### the 7, 7 is just a dummy that needs to be removed later on; the sanity_checks should anyway not be part of setup_solvers in the end (to be addressed in a separate pull request) @TODO
+  call sanity_checks(sim%my_id, sim%n_mpi, 7, 7) ! #### the 7, 7 is just a dummy that needs to be removed later on; the sanity_checks should anyway not be part of setup_solvers in the end (to be addressed in a separate pull request) @TODO
+
+  ! --- Exchange node indices so that the free boundary rows are spread over all MPI tasks,
+  !     as jorek2_main does after reading a restart file. Every task holds the same node_list
+  !     here, so all tasks build the same exchange table. Restart files are still written
+  !     in the natural order (see the export_restart calls in do_jorek_timestep).
+  if ( freeboundary .and. freeb_change_indices ) call exchange_indices(sim%fields%node_list, sim%my_id, sim%n_mpi, .false.)
 
   ! Initialise the boundary element and node list
   if (sim%my_id .eq. 0) then
@@ -167,7 +173,7 @@ subroutine setup_solvers(this, sim)
     
     call set_coil_curr_time_trace()
 
-    call read_Z_axis_profile()
+    call read_axis_profile(sim%my_id)
     
     call MPI_BCAST(wall_curr_initialized, 1 , MPI_LOGICAL,          0, MPI_COMM_WORLD, ierr)
 
@@ -192,7 +198,6 @@ subroutine setup_solvers(this, sim)
 
   if ( freeboundary ) then
      call broadcast_vacuum(sim%my_id, resistive_wall)
-     call read_Z_axis_profile()
   end if
 
   if ( sim%my_id == 0 ) then
@@ -206,9 +211,9 @@ subroutine setup_solvers(this, sim)
 #endif
 
   !***********************************************************************
-  !*              distribute nodes and elements over cpu's               *
+  !*              distribute nodes and elements over mpi's               *
   !***********************************************************************
-  index_size  = sim%n_cpu
+  index_size  = sim%n_mpi
   id_elements = sim%my_id
 
   call tr_allocatep(this%local_elms,1,sim%fields%element_list%n_elements,"local_elms",CAT_FEM)
@@ -217,7 +222,7 @@ subroutine setup_solvers(this, sim)
   this%a_mat%comm = MPI_COMM_WORLD
   
   this%mhd_sim%my_id         = sim%my_id
-  this%mhd_sim%n_cpu         = sim%n_cpu
+  this%mhd_sim%n_mpi         = sim%n_mpi
   this%mhd_sim%freeboundary  = freeboundary
   this%mhd_sim%restart       = restart
 
@@ -230,7 +235,7 @@ subroutine setup_solvers(this, sim)
     
   this%mhd_sim%sr_n_tor      = sr%n_tor  
   
-  call distribute_nodes_elements(id_elements, this%mhd_sim%n_cpu, index_size, this%mhd_sim%node_list, this%mhd_sim%element_list, .false., this%mhd_sim%local_elms, & 
+  call distribute_nodes_elements(id_elements, this%mhd_sim%n_mpi, index_size, this%mhd_sim%node_list, this%mhd_sim%element_list, .false., this%mhd_sim%local_elms, & 
                                    this%mhd_sim%n_local_elms, this%mhd_sim%restart, this%mhd_sim%freeboundary, this%a_mat)
 
   call update_deltas(this%mhd_sim%node_list,this%deltas)
@@ -274,6 +279,7 @@ subroutine do_jorek_timestep(this, sim, ev)
   use mod_expression,          only: exprs_all_int, init_expr
   use mod_integrals3D
   use pellet_module,           only: update_spi
+  use mod_exchange_indices,    only: exchange_indices
 #if (defined WITH_Neutrals) && (!defined WITH_Impurities)
   use mod_neutral_source
 #endif
@@ -327,7 +333,7 @@ subroutine do_jorek_timestep(this, sim, ev)
   if (.not. this%setup_done) then
     t_now = sim%time / sim%t_norm  
     index_now = index_start
-    if (sim%my_id .eq. 0) write(*,"(A,f16.8,A,g15.6,A)") "INFO: JOREK timestep: ", dt_jorek, " = ", dt, " s"
+    if (sim%my_id .eq. 0) write(*,"(A,f16.8,A,g13.6,A)") "INFO: JOREK timestep: ", dt_jorek, " = ", dt, " s"
     call setup_solvers(this, sim)
   end if
 
@@ -531,8 +537,10 @@ subroutine do_jorek_timestep(this, sim, ev)
   
   ! --- Write a restart file every nout timesteps
   if ( (sim%my_id == 0) .and. (mod(index_now,nout) == 0) ) then
+    if ( freeboundary .and. freeb_change_indices ) call exchange_indices(sim%fields%node_list, sim%my_id, sim%n_mpi, .true.)
     write(fileout,rst_file_ind_fmt(1)) 'jorek',index_now
     call export_restart(sim%fields%node_list, sim%fields%element_list, fileout, aux_node_list)
+    if ( freeboundary .and. freeb_change_indices ) call exchange_indices(sim%fields%node_list, sim%my_id, sim%n_mpi, .false.)
   endif
   
   ! --- Exit the code if NaNs are detected.
@@ -560,7 +568,9 @@ subroutine do_jorek_timestep(this, sim, ev)
 
   ! Write a restart file on code exit
   if (sim%stop_now .and. sim%my_id .eq. 0) then
+    if ( freeboundary .and. freeb_change_indices ) call exchange_indices(sim%fields%node_list, sim%my_id, sim%n_mpi, .true.)
     call export_restart(sim%fields%node_list, sim%fields%element_list, 'jorek_restart', aux_node_list)
+    if ( freeboundary .and. freeb_change_indices ) call exchange_indices(sim%fields%node_list, sim%my_id, sim%n_mpi, .false.)
   end if
 
   select type (fields => sim%fields)

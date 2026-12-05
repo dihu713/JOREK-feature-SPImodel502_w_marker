@@ -26,6 +26,25 @@ module live_data
   contains
   
   
+  !> True if the radiation and ionization powers are part of the dissipative-terms diagnostics.
+  !!
+  !! This is the case for the fluid radiation/ionization terms (builds with WITH_Neutrals and/or
+  !! WITH_Impurities) as well as for particle-based impurity radiation: kinetic particles with
+  !! radiative coupling (use_rcs) and marker impurity particles (use_marker) fill
+  !! xtime_rad_power/xtime_E_ion_power from the particle module. In all other cases only the
+  !! background-impurity radiation of develop's `impurity_background_no_with_imp` path is
+  !! available, which is written as a single 5th dissipative term.
+  logical function rad_diag_active()
+    use mod_parameters, only: with_neutrals, with_impurities
+    use phys_module,    only: use_rcs, use_marker
+
+    implicit none
+
+    rad_diag_active = with_neutrals .or. with_impurities .or. use_rcs .or. use_marker
+
+  end function rad_diag_active
+  
+  
   !> Allocate arrays of live data (called in initialise_parameters)
   subroutine allocate_live_data()
     
@@ -322,7 +341,7 @@ module live_data
                                     integrated_momenta bnd_fluxes dEdt helicity dissipative_terms work_terms momentum_conservation &
                                     mag_energy_balance Xpoint_up Xpoint_low bnd_point                                          &
                                     area volume li3 energy_conservation net_tor_wall_curr dparticles_dt bnd_particle_fluxes    & 
-                                     vert_FB_response vert_FB_axis'
+                                     pos_FB_response pos_FB_axis'
     write(LIVE_DATA_HANDLE,'(A,15(A11,1X))') '@variable_names: ', variable_names((/(i, i=1,n_var)/))
     
     ! --- Write file headers indicating what data is in the files.
@@ -613,7 +632,11 @@ module live_data
     write(LIVE_DATA_HANDLE,'(A)') '@mag_energy_balance: %"time"    "dWmagdt"   "Ohmic"  "Poynting"  "JxB.v"  "magSource"  "sum all losses + sources"  '
     write(LIVE_DATA_HANDLE,*)
  
-    write(LIVE_DATA_HANDLE,'(A,I5)') '@n_dissipative_terms: ', 6
+    if ( rad_diag_active() ) then
+      write(LIVE_DATA_HANDLE,'(A,I5)') '@n_dissipative_terms: ', 6
+    else
+      write(LIVE_DATA_HANDLE,'(A,I5)') '@n_dissipative_terms: ', 5
+    endif
     write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms_xlabel: normalized time'
     write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms_xlabel_si: time [ms]'
     write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms_ylabel: Dissipative powers [W]'
@@ -621,8 +644,13 @@ module live_data
     write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@dissipative_terms_x2si: ', sqrt_mu0_rho0*1.e3
     write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@dissipative_terms_y2si: ', 1.0
     write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms_logy: 0'
-    write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms: %"time"         "Ohmic power"   "Frictional heating" "Perp. viscosity power"  "Parallel viscosity power"  &
-                                                        "Radiated power"  "Ionization power"'
+    if ( rad_diag_active() ) then
+      write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms: %"time"         "Ohmic power"   "Frictional heating"   "Perp. viscosity power"  &
+                                                      "Parallel viscosity power"  "Radiated power"  "Ionization power"'
+    else
+      write(LIVE_DATA_HANDLE,'(A)') '@dissipative_terms: %"time"         "Ohmic power"   "Frictional heating"   "Perp. viscosity power"  &
+                                                      "Parallel viscosity power" "Radiated power from bg imp"'
+    endif
     write(LIVE_DATA_HANDLE,*)
 
     write(LIVE_DATA_HANDLE,'(A,I5)') '@n_work_terms: ', 4 
@@ -835,12 +863,20 @@ module live_data
     write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@volume: ', xtime(index), volume_t(index)
     write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@li3: ', xtime(index), li3_t(index), li3_tot_t(index)
 
-    if (index>1) then
+    if ( rad_diag_active() ) then
+      if (index>1) then
 
-      !> note the dissipative_terms diagnostics uses the radiation power (xtime_rad_power) rather than the radiative cooling power (xtime_rad_cooling_power)
-      write(LIVE_DATA_HANDLE,'(A,7ES17.9)') '@dissipative_terms: ', xtime(index-1), ohmic_tot_t(index-1), friction_dissip_tot_t(index-1), &
-                                                                    visco_dissip_tot_t(index-1),  viscopar_dissip_tot_t(index-1),         &
-                                                                    xtime_rad_power(index-1), xtime_E_ion_power(index-1)
+        !> note the dissipative_terms diagnostics uses the radiation power (xtime_rad_power) rather than the radiative cooling power (xtime_rad_cooling_power)
+        write(LIVE_DATA_HANDLE,'(A,7ES17.9)') '@dissipative_terms: ', xtime(index-1), ohmic_tot_t(index-1), friction_dissip_tot_t(index-1), &
+                                                                      visco_dissip_tot_t(index-1),  viscopar_dissip_tot_t(index-1),         &
+                                                                      xtime_rad_power(index-1), xtime_E_ion_power(index-1)
+      endif
+    else
+      if (index>1) then
+        write(LIVE_DATA_HANDLE,'(A,6ES17.9)') '@dissipative_terms: ', xtime(index-1), ohmic_tot_t(index-1), friction_dissip_tot_t(index-1), &
+                                                                      visco_dissip_tot_t(index-1), viscopar_dissip_tot_t(index-1),          &
+                                                                      xtime_rad_power(index-1)
+      endif
     endif
 
     write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@mag_energy_src: ', xtime(index), mag_ener_src_tot(index)
@@ -864,6 +900,8 @@ module live_data
 #if (defined WITH_Neutrals) || (defined WITH_Impurities)
       !> note the radiative cooling power is used below for energy conservation, rather than the radiative power
      sum_fluxes_dissip = sum_fluxes_dissip + xtime_rad_cooling_power(index-1) + xtime_E_ion_power(index-1)
+#else
+     sum_fluxes_dissip = sum_fluxes_dissip + xtime_rad_power(index-1)
 #endif
 
      sum_mag_energy_terms = -ohmic_tot_t(index-1) + flux_poynting_t(index-1) + Magwork_tot_t(index-1) + mag_ener_src_tot(index-1) 
@@ -909,7 +947,7 @@ module live_data
   
   subroutine write_live_data_vacuum(index)
     
-    use phys_module, only: xtime, mu_zero, sqrt_mu0_rho0, Z_axis_t
+    use phys_module, only: xtime, mu_zero, sqrt_mu0_rho0, Z_axis_t, R_axis_t
     use vacuum
       
     integer,             intent(in) :: index
@@ -994,31 +1032,31 @@ module live_data
       write(LIVE_DATA_HANDLE,'(A,999ES17.9)') '@net_tor_wall_curr: ', xtime(index), net_tor_wall_curr(index)
     end if
 
-    if ( allocated(vert_FB_response) ) then
+    if ( allocated(pos_FB_response) ) then
       if ( .not. header_written_VFB ) then
-        write(LIVE_DATA_HANDLE,'(A,I5)') '@n_vert_FB_response: ', 3
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_response_xlabel: normalized time'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_response_xlabel_si: time [ms]'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_response_ylabel: VFB response [-]'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_response_ylabel_si: VFB response [-]'
-        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@vert_FB_response_x2si: ', sqrt_mu0_rho0*1.e3
-        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@vert_FB_response_y2si: ', 1.
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_response_logy: 0'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_response: %"time"           "proportional_FB"              "derivative_FB"           "integral_FB"'
+        write(LIVE_DATA_HANDLE,'(A,I5)') '@n_pos_FB_response: ', 6
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_response_xlabel: normalized time'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_response_xlabel_si: time [ms]'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_response_ylabel: pos FB response [-]'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_response_ylabel_si: pos FB response [-]'
+        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@pos_FB_response_x2si: ', sqrt_mu0_rho0*1.e3
+        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@pos_FB_response_y2si: ', 1.
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_response_logy: 0'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_response: %"time"           "proportional_VFB"              "derivative_VFB"           "integral_VFB" "proportional_RFB"              "derivative_RFB"           "integral_RFB"'
 
-        write(LIVE_DATA_HANDLE,'(A,I5)') '@n_vert_FB_axis: ', 2
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_axis_xlabel: normalized time'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_axis_xlabel_si: time [ms]'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_axis_ylabel: Z-axis [m]'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_axis_ylabel_si: Z-axis [m]'
-        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@vert_FB_axis_x2si: ', sqrt_mu0_rho0*1.e3
-        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@vert_FB_axis_y2si: ', 1.
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_axis_logy: 0'
-        write(LIVE_DATA_HANDLE,'(A)') '@vert_FB_axis: %"time"           "Z-axis"              "Z-axis,target"'
+        write(LIVE_DATA_HANDLE,'(A,I5)') '@n_pos_FB_axis: ', 4
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_axis_xlabel: normalized time'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_axis_xlabel_si: time [ms]'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_axis_ylabel: axis [m]'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_axis_ylabel_si: axis [m]'
+        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@pos_FB_axis_x2si: ', sqrt_mu0_rho0*1.e3
+        write(LIVE_DATA_HANDLE,'(A,5ES17.9)') '@pos_FB_axis_y2si: ', 1.
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_axis_logy: 0'
+        write(LIVE_DATA_HANDLE,'(A)') '@pos_FB_axis: %"time"           "Z-axis"              "Z-axis,target" "R-axis"              "R-axis,target" '
         header_written_VFB = .true.
       end if
-      write(LIVE_DATA_HANDLE,'(A,999ES17.9)') '@vert_FB_response: ', xtime(index), vert_FB_response(index,1:3)
-      write(LIVE_DATA_HANDLE,'(A,999ES17.9)') '@vert_FB_axis:     ', xtime(index), Z_axis_t(index), vert_FB_response(index,4)
+      write(LIVE_DATA_HANDLE,'(A,999ES17.9)') '@pos_FB_response: ', xtime(index), pos_FB_response(index,1:6)
+      write(LIVE_DATA_HANDLE,'(A,999ES17.9)') '@pos_FB_axis:     ', xtime(index), Z_axis_t(index), pos_FB_response(index,7), R_axis_t(index), pos_FB_response(index,8)
     end if
    
     close(LIVE_DATA_HANDLE)

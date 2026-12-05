@@ -10,12 +10,12 @@ use mod_event
 use mod_project_particles
 use mod_jorek_timestepping
 use mod_random_seed
-use mod_interp, only: mode_moivre, interp_RZ
+use mod_interp, only: mode_moivre, interp_RZ, interp_PRZ
 use mod_basisfunctions
 use nodes_elements
 use corr_neg, only: corr_neg_dens
 use diffusivities, only: get_dperp
-use phys_module, only: n_particles, nstep_particles, nsubstep_particles, tstep_particles, use_ncs, use_pcs, use_ccs
+use phys_module, only: n_particles, nstep_particles, nsubstep_particles, tstep_particles, use_pcs, use_ccs
 use phys_module, only: filter_perp, filter_hyper, filter_par, filter_perp_n0, filter_hyper_n0, filter_par_n0
 use phys_module, only: tstep, imp_type, imp_adas, imp_cor, adas_dir, use_marker, restart_particles, index_now
 use phys_module, only: nout, R_geo, using_spi, spi_quantity, xtime_radiation, xtime_rad_power
@@ -66,7 +66,7 @@ call sim%initialize(num_groups=1)
 !call sim%initialize(num_groups=0)
 !call get_command_argument(1, part_file)
 
-n_particles_local = int(n_particles/sim%n_cpu) 
+n_particles_local = int(n_particles/sim%n_mpi)
 timesteps         = tstep_particles
 
 ! --- Read ADAS data and generate coronal equilibrium is needed
@@ -150,18 +150,6 @@ jorek_feedback = new_projection(sim%fields%node_list, sim%fields%element_list, &
 
 aux_node_list => jorek_feedback%node_list
 
-if (use_ncs) then
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 3))
-elseif (use_pcs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 1))
-elseif (use_ccs) then  ! not implemented yet!
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 4))
-elseif (use_marker) then
-  allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, 5))
-else
-  stop 'define use_ncs, use_pcs, use_marker or use_ccs'
-endif
-
 jorek_feedback%rhs = 0.d0
 
 !project_density = new_projection(sim%fields%node_list, sim%fields%element_list, &
@@ -206,10 +194,10 @@ use mod_particle_io
 use mod_event
 use mod_project_particles
 use mod_random_seed
-use mod_interp, only: mode_moivre, interp_RZ
+use mod_interp, only: mode_moivre, interp_RZ, interp_PRZ
 use mod_jorek_timestepping
 use mod_basisfunctions
-use phys_module, only: tstep, use_ncs, use_pcs, use_ccs, use_marker
+use phys_module, only: tstep, use_pcs, use_ccs, use_marker
 use phys_module, only: pellets, n_spi_tot, ns_amplitude, n_inj, t_ns, t_now, L_tube
 use phys_module, only: ns_radius_ratio, ns_radius, ns_radius_min, ns_R, ns_Z, ns_phi, D_prof_neg
 use phys_module, only: CENTRAL_MASS, CENTRAL_DENSITY, GAMMA
@@ -419,7 +407,7 @@ do while (.not. sim%stop_now)
       if (((t_now - t_ns(i_inj)) * t_norm + L_tube/(3.d0 * c0_gas)) .gt. 0.0) spi_source_imp = spi_source_imp + ns_amplitude(i_inj)
     enddo
   endif
-  spi_source_imp_local = spi_source_imp / sim%n_cpu
+  spi_source_imp_local = spi_source_imp / sim%n_mpi
   n_particles_add_local =  int(spi_source_imp_local * (real(n_steps,8) * timesteps) / weight) 
 
   if ((spi_source_imp_local* (real(n_steps,8) * timesteps)) > 1.d14)  &
@@ -463,7 +451,7 @@ do while (.not. sim%stop_now)
     !$omp shared(sim, particles, n_particles, n_steps, timesteps, rng, particle_start_time, &
 #endif
     !$omp rho_norm, t_norm, v_norm, E_norm, M_norm, N_norm, P_Z, E_ion_tot, D_prof_neg,     &
-    !$omp use_ncs, use_marker, n_particles_add_local, CE_marker, aux_node_list,element_list,&
+    !$omp use_marker, n_particles_add_local, CE_marker, aux_node_list,element_list,&
     !$omp CENTRAL_DENSITY, CENTRAL_MASS, diff_diffusive_flux)                    &
     !$omp private(i_rng, i,j,k,l,m, t, E, B, psi, U, rz_old, st_old, P_ion, P_rcb, iZ, P_tmp,&
     !$omp i_elm_old, n_rho, T_e, ion_rate, ion_prob, ion_source, ion_energy, kinetic_energy,& 
@@ -621,17 +609,15 @@ do while (.not. sim%stop_now)
 
             index_lm = (l-1)*(n_order+1) + m
 
-            if (use_ncs) then
-              v_1 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * particle_source     * t_norm / rho_norm
-              v_2 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * energy_source       * t_norm / E_norm
-              v_3 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * velocity_par_source * t_norm / m_norm
-            else if (use_marker) then
+            if (use_marker) then
               v_1 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * dEion_dt * t_norm / E_norm
               !v_2 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * rad_sink * t_norm * n_norm / E_norm
               v_2 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * rad_sink * t_norm / E_norm
               v_3 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * Z_eff / n_norm
               v_4 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * Z_imp / n_norm
               v_5 = HH(l,m) * sim%fields%element_list%element(i_elm_old)%size(l,m) * N_imp / n_norm
+            else
+              write(*,*) "Exiting, use_marker is ", use_marker
             endif
 
             do i_tor=1,n_tor
@@ -666,11 +652,7 @@ do while (.not. sim%stop_now)
 
   end select
 
-  if (use_ncs) then
-    write(*,*) 'GATHER TIME : ',jorek_feedback%rhs_gather_time
-    jorek_feedback%rhs = feedback_rhs / jorek_feedback%rhs_gather_time !* TWOPI
-    jorek_feedback%rhs_gather_time = 0.d0
-  else if (use_marker) then
+  if (use_marker) then
     write(*,*) 'GATHER TIME : ',jorek_feedback%rhs_gather_time
     jorek_feedback%rhs = feedback_rhs / jorek_feedback%rhs_gather_time !* TWOPI
     jorek_feedback%rhs_gather_time = 0.d0

@@ -1647,6 +1647,7 @@ do ms=1, n_gauss
                     + 0.5d0 * v * vpar0**2 * BB2 * F0 / BigR * r0_p                      * xjac * tstep &
 
                     - visco_par_num * (v_xx + v_x/Bigr + v_yy)*(vpar0_xx + vpar0_x/Bigr + vpar0_yy) * BigR * xjac * tstep &
+                    - friction_par_num * v * vpar0 * BigR * xjac * tstep &
                                   
                       + zeta * v * delta_g(mp,7,ms,mt) * R0 * F0**2 / BigR                       * xjac  &
                       ! Why it is F0**2 rather than BB2 here?
@@ -2550,6 +2551,7 @@ do ms=1, n_gauss
                          - v  * vpar0 * vpar * BB2 * F0 / BigR * r0_p                    * xjac * theta * tstep &
                      
                          + visco_par_num * (v_xx + v_x/BigR + v_yy)*(vpar_xx + vpar_x/BigR + vpar_yy) * BigR * xjac * theta * tstep &
+                         + friction_par_num * v * Vpar * BigR * xjac * theta * tstep &
 
                          + TG_NUM7 * 0.5d0 * r0 * Vpar * Vpar0 * BB2 &
                                    * (-(ps0_s * vpar0_t - ps0_t * vpar0_s)/xjac + F0 / BigR * vpar0_p) / BigR                     &
@@ -2950,8 +2952,8 @@ do ms=1, n_gauss
 
                            + (GAMMA-1.) * v * rn0 * dE_ion_dT * Vpar0 * (Te_s*ps0_t - Te_t*ps0_s)  * theta * tstep &
                            ! New diffusive ionization energy flux term
-                           + (GAMMA - 1.) * dE_ion_dT * Te * (D_par_local_imp-D_prof_imp) * BigR / BB2 * Bgrad_rho_star * (Bgrad_rhon)                       * xjac * tstep &
-                           + (GAMMA - 1.) * dE_ion_dT * Te * D_prof_imp * BigR  * (v_x*(rn0_x) + v_y*(rn0_y) + v_p*(rn0_p) * eps_cyl**2 /BigR**2 ) * xjac * tstep &
+                           + (GAMMA - 1.) * dE_ion_dT * Te * (D_par_local_imp-D_prof_imp) * BigR / BB2 * Bgrad_rho_star * (Bgrad_rhon)             * theta * xjac * tstep &
+                           + (GAMMA - 1.) * dE_ion_dT * Te * D_prof_imp * BigR  * (v_x*(rn0_x) + v_y*(rn0_y) + v_p*(rn0_p) * eps_cyl**2 /BigR**2 ) * theta * xjac * tstep &
 
 !================= End ionization potential energy ===========================
                            - v * (r0 + rn0 * alpha_e_bis) * BigR**2 * (Te_s * u0_t - Te_t  * u0_s) * theta * tstep &

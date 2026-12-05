@@ -2,6 +2,8 @@
 !> to implement
 module mod_fields
   use data_structure
+  use corr_neg
+  
   implicit none
   private
   public fields_base
@@ -21,8 +23,9 @@ module mod_fields
     procedure(interp_PRZ_2), deferred, public  :: interp_PRZ_2
     procedure(interp_PRZP_1), deferred, public :: interp_PRZP_1
     procedure, public :: calc_NeTe
+    procedure, public :: calc_vpar
+    procedure, public :: calc_NeTeTi
     procedure, public :: calc_NeTe_imp
-    procedure, public :: calc_NeTevpar
     procedure, public :: calc_NjTj
     procedure, public :: calc_EBpsiU
     procedure, public :: calc_VBpsiU
@@ -86,7 +89,7 @@ module mod_fields
 contains
 !> Calculates the electric and magnetic fields at a specific position
 !> in the jorek element `i_elm` at `st`.
-pure subroutine calc_EBpsiU(fields, time, i_elm, st, phi, E, B, psi, U)
+subroutine calc_EBpsiU(fields, time, i_elm, st, phi, E, B, psi, U)
   use phys_module, only: F0, mode, central_mass, central_density
   use constants, only: mu_zero, atomic_mass_unit
   use mod_coordinate_transforms, only: transform_derivatives_st_to_RZ
@@ -163,7 +166,7 @@ pure subroutine calc_EBpsiU(fields, time, i_elm, st, phi, E, B, psi, U)
   ! Calculate the derivatives to R and Z
 
   R_inv = 1.d0/R
-  inv_st_jac = 1.d0/(R_s * Z_t - R_t * Z_s)
+  inv_st_jac = 1.d0/jac(R_s,R_t,Z_s,Z_t)
   psi_R    = (  P_s(1) * Z_t - P_t(1) * Z_s ) * inv_st_jac
   psi_Z    = (- P_s(1) * R_t + P_t(1) * R_s ) * inv_st_jac
   psi_phi  = P_phi(1) - R_phi*psi_R - Z_phi*psi_Z
@@ -201,34 +204,6 @@ pure subroutine calc_EBpsiU(fields, time, i_elm, st, phi, E, B, psi, U)
 
 end subroutine calc_EBpsiU
 
-pure subroutine calc_F_profile(fields,i_elm,s,t,phi,Fprof)
-  use data_structure
-  use phys_module, only : mode, F0
-  use mod_basisfunctions
-  class(fields_base),         intent(in)     :: fields
-  integer,                    intent(in)     :: i_elm
-  real*8,                     intent(in)     :: s,t, phi
-  real*8,                     intent(out)    :: Fprof
-  !Internal variables
-  integer           :: i,j,i_tor, iv, i_harm
-  real*8            :: Fprof_temp
-  real*8            :: H(n_vertex_max,n_degrees), H_s(n_vertex_max,n_degrees),H_t(n_vertex_max,n_degrees),ss
-#ifdef fullmhd
-  Fprof_temp=0.d0
-  call basisfunctions3(s,t,H,H_s,H_t)
-  do i = 1, n_vertex_max
-    iv=fields%element_list%element(i_elm)%vertex(i)
-    do j=1, n_degrees
-      ss=fields%element_list%element(i_elm)%size(i,j)
-      Fprof_temp = Fprof_temp +fields%node_list%node(iv)%Fprof_eq(j)*ss*H(i,j)
-    enddo!order
-  enddo  !number of vertices
-  Fprof=Fprof_temp
-#else
-  Fprof=F0 !In reduced MHD, there is no F profile.
-#endif
-
-end subroutine calc_F_profile
 
 !> Calculates the electric and magnetic fields at a specific position
 !> in the jorek element `i_elm` at `st`.
@@ -293,44 +268,178 @@ V    = V + Vpar * B
 
 end subroutine calc_VBpsiU
 
-pure subroutine calc_NeTe(fields, time, i_elm, st, phi, n_e, T_e, grad_T_e)
+
+
+
+pure subroutine calc_F_profile(fields,i_elm,s,t,phi,Fprof)
+  use data_structure
+  use phys_module, only : mode, F0
+  use mod_basisfunctions
+  class(fields_base),         intent(in)     :: fields
+  integer,                    intent(in)     :: i_elm
+  real*8,                     intent(in)     :: s,t, phi
+  real*8,                     intent(out)    :: Fprof
+  !Internal variables
+  integer           :: i,j,i_tor, iv, i_harm
+  real*8            :: Fprof_temp
+  real*8            :: H(n_vertex_max,n_degrees), H_s(n_vertex_max,n_degrees),H_t(n_vertex_max,n_degrees),ss
+#ifdef fullmhd
+  Fprof_temp=0.d0
+  call basisfunctions3(s,t,H,H_s,H_t)
+  do i = 1, n_vertex_max
+    iv=fields%element_list%element(i_elm)%vertex(i)
+    do j=1, n_degrees
+      ss=fields%element_list%element(i_elm)%size(i,j)
+      Fprof_temp = Fprof_temp +fields%node_list%node(iv)%Fprof_eq(j)*ss*H(i,j)
+    enddo!order
+  enddo  !number of vertices
+  Fprof=Fprof_temp
+#else
+  Fprof=F0 !In reduced MHD, there is no F profile.
+#endif
+
+end subroutine calc_F_profile
+
+!> Wrapper around the general Te/Ti routine to avoid code duplication.
+!> We use keyword arguments to map inputs correctly and skip Ti-related outputs.
+subroutine calc_NeTe(fields, time, i_elm, st, phi, n_e, T_e, n_e_raw, T_e_raw, grad_T_e)
+  class(fields_base), intent(in)                    :: fields
+  integer, intent(in)                               :: i_elm
+  real*8, intent(in)                                :: time, st(2), phi
+  real*8, intent(out)                               :: n_e 
+  real*8, intent(out)                               :: T_e 
+  real*8, intent(out), optional                     :: n_e_raw 
+  real*8, intent(out), optional                     :: T_e_raw 
+  real*8, intent(out), optional, dimension(3)       :: grad_T_e 
+
+  call fields%calc_NeTeTi(time, i_elm, st, phi, &
+                          n_e      = n_e,       &
+                          T_e      = T_e,       &
+                          n_e_raw  = n_e_raw,   &
+                          T_e_raw  = T_e_raw,   &
+                          grad_T_e = grad_T_e)
+
+end subroutine calc_NeTe
+
+
+!> Calculates electron density and temperatures (Te and optional Ti) at a specific position
+!> (element i_elm, local coords st, toroidal angle phi) ands time.
+!> Returns corrected SI values and, if requested, raw values and stemperature gradients,
+!> supports both one- and two-temperature models.
+subroutine calc_NeTeTi(fields,time,i_elm,st,phi,                   &
+                            n_e,T_e,T_i,                                &
+                            n_e_raw,T_e_raw,T_i_raw,                    &
+                            grad_raw_n_e,grad_T_e,grad_T_i)
   use phys_module, only: central_density
-  use mod_parameters
+  use corr_neg, only: corr_neg_dens, corr_neg_temp
   use constants
   class(fields_base), intent(in)                    :: fields
   integer, intent(in)                               :: i_elm
   real*8, intent(in)                                :: time, st(2), phi
-  real*8, intent(out)                               :: n_e !< electron density [m^-3]
-  real*8, intent(out)                               :: T_e !< electron temperature [K]
-  real*8, intent(out), optional, dimension(3)       :: grad_T_e !< gradient of electron temperature [K/m]
-  
-  real*8, dimension(2) :: P, P_s, P_t, P_phi, P_time
-  real*8               :: R, R_s, R_t, Z, Z_s, Z_t, xjac
-  real*8 :: T_norm !< temperature normalisation
+  real*8, intent(out)                               :: n_e                  !< corrected ne [m^-3]
+  real*8, intent(out)                               :: T_e                  !< corrected Te [K]
+  real*8, intent(out),  optional                    :: T_i                  !< corrected Ti [K]
+  real*8, intent(out),  optional                    :: n_e_raw              !< raw ne [m^-3]
+  real*8, intent(out),  optional                    :: T_e_raw, T_i_raw     !< raw Ti/Te [K]
+  real*8, intent(out),  optional, dimension(3)      :: grad_raw_n_e         !< grad raw ne [m^-4]
+  real*8, intent(out),  optional, dimension(3)      :: grad_T_e, grad_T_i   !< grad(corrected Ti/Te) [K/m]
   
 #ifdef WITH_TiTe
-  ! electron temperature
-  call fields%interp_PRZ(time,i_elm,[var_rho,var_Te],2,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t) 
+  real*8, dimension(3) :: P, P_s, P_t, P_phi, P_time
 #else
-  ! electron temperature + ion temperature (assumed equal)
-  call fields%interp_PRZ(time,i_elm,[var_rho,var_T],2,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
+  real*8, dimension(2) :: P, P_s, P_t, P_phi, P_time
 #endif
-  
-  n_e = max(central_density * P(1) * 1d20,1d16)                         ! plasma density [1/m^3], capped against negative
-  T_norm = (1.d0/K_BOLTZ/(2.d0*MU_ZERO*central_density*1.d20))
+  real*8               :: R, R_s, R_t, Z, Z_s, Z_t, xjac
+  real*8               :: inv_xjac, inv_R
+  real*8               :: T_norm, n_norm
+  real*8               :: tmp_g(3)
+  integer              :: ii_Ti, ii_Te
+  logical              :: need_Ti, need_grad
+  real*8, parameter    :: EPS     = 1.d-12
+
+  ! normalizations
 #ifdef WITH_TiTe
-  T_norm = T_norm*2.d0 ! P(1) contains the electron temperature, reverse previous correction
+  T_norm = 1.d0 / (K_BOLTZ * MU_ZERO * central_density * 1.d20)
+#else
+  T_norm = 1.d0 / (K_BOLTZ * 2.d0 * MU_ZERO * central_density * 1.d20)
 #endif
-  T_e = max(P(2)*T_norm, 1.d0) ! temperature capped against going negative
+  n_norm = central_density * 1.d20
 
-  if (present(grad_T_e)) then
+  ! what do we actually need?
+  need_Ti   = present(T_i) .or. present(T_i_raw) .or. present(grad_T_i)
+  need_grad = present(grad_T_i) .or. present(grad_T_e) .or. present(grad_raw_n_e)
 
-    xjac = R_s * Z_t - R_t * Z_s
-    grad_T_e = T_norm*[(  P_s(2) * Z_t - P_t(2) * Z_s)/ xjac, &
-                     (- P_s(2) * R_t + P_t(2) * R_s)/ xjac, &
-                     P_phi(2)/R]
+  ! interpolate fields
+#ifdef WITH_TiTe
+  call fields%interp_PRZ(time,i_elm,[var_rho,var_Ti,var_Te],3,st(1),st(2),phi, &
+                         P,P_s,P_t,P_phi,P_time,                               &
+                         R,R_s,R_t,Z,Z_s,Z_t)
+  ii_Ti = 2; ii_Te = 3
+#else
+  call fields%interp_PRZ(time,i_elm,[var_rho,var_T],2,st(1),st(2),phi,         &
+                         P,P_s,P_t,P_phi,P_time,                               &
+                         R,R_s,R_t,Z,Z_s,Z_t)
+  ii_Ti = 2; ii_Te = 2
+#endif
+
+  ! density
+  if (present(n_e_raw)) n_e_raw = P(1) * n_norm
+  n_e = corr_neg_dens(P(1)) * n_norm
+
+  ! temperatures
+  ! compute Te (required)
+  if (present(T_e_raw)) T_e_raw = P(ii_Te) * T_norm
+  T_e = corr_neg_temp(P(ii_Te)) * T_norm
+
+  ! compute Ti only if requested (in 1-T, this is the same component anyway)
+  if (need_Ti) then
+    if (present(T_i_raw)) T_i_raw = P(ii_Ti) * T_norm
+    if (present(T_i))     T_i     = corr_neg_temp(P(ii_Ti)) * T_norm
   end if
-end subroutine calc_NeTe
+
+  ! gradients (only if requested)
+  if (need_grad) then
+    xjac = jac(R_s,R_t,Z_s,Z_t)
+    inv_xjac = 0.d0
+    if (abs(xjac) > EPS) inv_xjac = 1.d0/xjac
+    
+    inv_R = 0.d0
+    if (abs(R) > EPS) inv_R = 1.d0/R
+    
+    if (.not. with_TiTe) then
+      ! 1-T case
+      tmp_g = grad_of(ii_Te, inv_xjac, inv_R, R_s, R_t, Z_s, Z_t, P_s, P_t, P_phi, T_norm)
+      if (present(grad_T_e)) grad_T_e = tmp_g
+      if (present(grad_T_i)) grad_T_i = tmp_g
+    else
+      ! 2-T case
+      if (present(grad_T_i)) grad_T_i = grad_of(ii_Ti, inv_xjac, inv_R, R_s, R_t, Z_s, Z_t, P_s, P_t, P_phi, T_norm)
+      if (present(grad_T_e)) grad_T_e = grad_of(ii_Te, inv_xjac, inv_R, R_s, R_t, Z_s, Z_t, P_s, P_t, P_phi, T_norm)
+    end if
+    
+    if(present(grad_raw_n_e)) grad_raw_n_e = grad_of(1, inv_xjac, inv_R, R_s, R_t, Z_s, Z_t, P_s, P_t, P_phi, n_norm)
+
+  end if
+
+  
+  contains
+
+    ! Helper function using suffix to avoid masking parent variables
+    pure function grad_of(ii_, inv_xjac_, inv_R_, R_s_, R_t_, Z_s_, Z_t_, &
+                          P_s_, P_t_, P_phi_, norm_) result(g)
+      integer, intent(in)             :: ii_
+      real*8, intent(in)              :: inv_xjac_, inv_R_, norm_
+      real*8, intent(in)              :: R_s_, R_t_, Z_s_, Z_t_
+      real*8, intent(in)              :: P_s_(:), P_t_(:), P_phi_(:)
+      real*8                          :: g(3)
+  
+      g(1) = norm_ * ((  P_s_(ii_) * Z_t_ - P_t_(ii_) * Z_s_) * inv_xjac_)
+      g(2) = norm_ * ((- P_s_(ii_) * R_t_ + P_t_(ii_) * R_s_) * inv_xjac_)
+      g(3) = norm_ * (   P_phi_(ii_) * inv_R_ )
+    end function grad_of
+
+end subroutine calc_NeTeTi
+
 
 pure subroutine calc_NeTe_imp(fields, time, i_elm, st, phi, n_bg, n_imp, n_n, T_e, grad_n_imp, grad_T_e)
 use phys_module, only: central_density, imp_type, central_mass, index_main_imp, n_adas
@@ -418,49 +527,25 @@ end if
 end subroutine calc_NeTe_imp
 
 
-pure subroutine calc_NeTevpar(fields, time, i_elm, st, phi, n_e, T_e, vpar, grad_T_e)
+!> calculate vpar in si units (note that it should still be multiplied by the norm of the B field to be si)
+subroutine calc_vpar(fields, time, i_elm, st, phi, vpar)
   use phys_module, only: central_density, central_mass
   use constants
   class(fields_base), intent(in)                    :: fields
   integer, intent(in)                               :: i_elm
   real*8, intent(in)                                :: time, st(2), phi
-  real*8, intent(out)                               :: n_e !< electron density [m^-3]
-  real*8, intent(out)                               :: T_e !< electron temperature [K]
   real*8, intent(out)                               :: vpar !< parallel velocity [m/s / T] (multiply by norm2(B) still to get [m/s])
-  real*8, intent(out), optional, dimension(3)       :: grad_T_e !< gradient of electron temperature [K/m]
-  
 
-  real*8, dimension(3) :: P, P_s, P_t, P_phi, P_time
+  real*8, dimension(1) :: P, P_s, P_t, P_phi, P_time
   real*8               :: R, R_s, R_t, Z, Z_s, Z_t, xjac
-  real*8               :: T_norm !< temperature normalisation
   real*8               :: v_norm !< vpar normalisation
 
-#if (JOREK_MODEL == 400)
-  ! electron temperature
-  call fields%interp_PRZ(time,i_elm,[5,8,7],3,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
-#else
-  ! electron temperature + ion temperature (assumed equal)
-  call fields%interp_PRZ(time,i_elm,[5,6,7],3,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
-#endif
-
-  n_e = max(central_density * P(1) * 1d20,1d16)                           ! plasma density [1/m^3], capped against negative
-  T_norm = (1.d0/K_BOLTZ/(2.d0*MU_ZERO*central_density*1.d20))
-#if (JOREK_MODEL == 400)
-  T_norm = T_norm*2.d0 ! P(1) contains the electron temperature, reverse previous correction
-#endif
-  T_e = max(P(2)*T_norm, 1.d0) ! temperature capped against going negative
+  call fields%interp_PRZ(time,i_elm,[var_vpar],1,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
 
   v_norm = 1.d0/sqrt(MU_ZERO*central_mass*central_density*1.d20*atomic_mass_unit)
-  vpar = P(3)*v_norm !note that it should still be multiplied by the norm of the B field to be si
+  vpar = P(1)*v_norm
 
-  if (present(grad_T_e)) then
-
-    xjac = R_s * Z_t - R_t * Z_s
-    grad_T_e = T_norm*[(  P_s(2) * Z_t - P_t(2) * Z_s)/ xjac, &
-                     (- P_s(2) * R_t + P_t(2) * R_s)/ xjac, &
-                     P_phi(2)/R]
-  end if
-end subroutine calc_NeTevpar
+end subroutine calc_vpar
 
 !> Calculate densities and temperature(s) for all species including ions
 !> For impurities, coronal equilibrium is assumed. Note that you will need adas data to be initialized first
@@ -487,12 +572,12 @@ subroutine calc_NjTj(fields, time, i_elm, st, phi, m_i_over_m_imp, ne, te, ni, t
   if(with_TiTe) then
      if(with_impurities) then
         call fields%interp_PRZ(time,i_elm,[var_rho,var_Te,var_rhoimp,var_Ti],4,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
-        Ti = max(P(4)/(K_BOLTZ*MU_ZERO*central_density*1.d20), 1.d0)
+        Ti = corr_neg_temp(P(4))/(K_BOLTZ*MU_ZERO*central_density*1.d20)
      else
         call fields%interp_PRZ(time,i_elm,[var_rho,var_Te,var_Ti],3,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
-        Ti = max(P(3)/(K_BOLTZ*MU_ZERO*central_density*1.d20), 1.d0)
+        Ti = corr_neg_temp(P(3))/(K_BOLTZ*MU_ZERO*central_density*1.d20)
      end if
-     Te = max(P(2)/(K_BOLTZ*MU_ZERO*central_density*1.d20), 1.d0)
+     Te = corr_neg_temp(P(2))/(K_BOLTZ*MU_ZERO*central_density*1.d20)
 
   else
      if(with_impurities) then
@@ -501,13 +586,13 @@ subroutine calc_NjTj(fields, time, i_elm, st, phi, m_i_over_m_imp, ne, te, ni, t
         call fields%interp_PRZ(time,i_elm,[var_rho,var_T],2,st(1),st(2),phi,P,P_s,P_t,P_phi,P_time,R,R_s,R_t,Z,Z_s,Z_t)
      end if
 
-     Te = max(P(2)/(2.d0*K_BOLTZ*MU_ZERO*central_density*1.d20), 1.d0)
+     Te = corr_neg_temp(P(2))/(2.d0*K_BOLTZ*MU_ZERO*central_density*1.d20)
      Ti = Te
   end if
 
   if(with_impurities) then
 
-     ni(1) = max(central_density * ( P(1) - P(3) ) * 1d20,1d10) ! main ion density [1/m^3], capped against negative
+     ni(1) = corr_neg_dens( P(1) - P(3) ) * central_density * 1d20 ! main ion density [1/m^3], capped against negative
      ne = ni(1)
 
      ! Assume single impurity species and store their densities to ni array as [n_main, n_imp0, n_imp+1, ...]
@@ -516,7 +601,7 @@ subroutine calc_NjTj(fields, time, i_elm, st, phi, m_i_over_m_imp, ne, te, ni, t
      ni(2:size(ni)) = central_density*1.d20 * m_i_over_m_imp * ni(2:size(ni)) * P(3)
      ne = ne + sum( ni(2:size(ni)) * ( (/ (i, i=0,size(ni)-2, 1) /) ) )
   else
-     ne    = max(central_density * P(1) * 1d20,1d16)
+     ne    = corr_neg_dens(P(1)) * central_density * 1d20
      ni(1) = ne
   end if
 
@@ -524,7 +609,7 @@ end subroutine calc_NjTj
 
 
 !> Calculates the gyro-averaged electric fields from a set of particles (representing the gyro-orbit)
-pure subroutine calc_gyro_average_E(fields, time, particles, n_phases, E_average)
+subroutine calc_gyro_average_E(fields, time, particles, n_phases, E_average)
   use phys_module, only: F0, mode, central_mass, central_density
   use constants, only: mu_zero, atomic_mass_unit
   use mod_particle_types
@@ -540,7 +625,7 @@ pure subroutine calc_gyro_average_E(fields, time, particles, n_phases, E_average
   real*8             :: E(3), R, R_s, R_t, Z, Z_s, Z_t
   real*8             :: inv_st_jac, R_inv
   real*8             :: U, U_R, U_Z, U_phi, t_norm
-  integer            :: i, n_average
+  integer            :: i
 
   !!!!!!!!!!!!! careful Ptime is not yet defined !!!!!!!!!!!!!!!!!!!!!!
 
@@ -552,18 +637,15 @@ pure subroutine calc_gyro_average_E(fields, time, particles, n_phases, E_average
   ! changes u_n - u(n-1))
 
   E_average = 0.d0
-  n_average = 0
 
   do i=1, n_phases
-
-    if (particles(i)%i_elm .lt. 0) cycle
 
     call fields%interp_PRZ(time, particles(i)%i_elm, i_var, 1, particles(i)%st(1), particles(i)%st(2), particles(i)%x(3), P, P_s, P_t, P_phi, P_time, R, R_s, R_t, Z, Z_s, Z_t)
 
     P_time(1) = 0.d0
 
     R_inv = 1.d0/R
-    inv_st_jac = 1.d0/(R_s * Z_t - R_t * Z_s)
+    inv_st_jac = 1.d0/jac(R_s,R_t,Z_s,Z_t)
 
     ! Calculate the derivatives to R and Z
     U_R      = (  P_s(1) * Z_t - P_t(1) * Z_s ) * inv_st_jac
@@ -578,11 +660,10 @@ pure subroutine calc_gyro_average_E(fields, time, particles, n_phases, E_average
     E(3)  = E(3) - R_inv*P_time(1) ! because this is not normalized with t_norm
 
     E_average = E_average + E
-    n_average = n_average + 1
 
   enddo
 
-  E_average = E_average / real(n_average,8)
+  E_average = E_average / real(n_phases,8)
 
 end subroutine calc_gyro_average_E
 
@@ -620,7 +701,7 @@ t_norm  = sqrt(mu_zero * ATOMIC_MASS_UNIT * central_mass * central_density * 1.d
 call fields%interp_PRZ(time, i_elm, i_var, 3, st(1), st(2), phi, P, P_s, P_t, P_phi, P_time, R, R_s, R_t, Z, Z_s, Z_t)
 
 R_inv = 1.d0/R
-inv_st_jac = 1.d0/(R_s * Z_t - R_t * Z_s)
+inv_st_jac = 1.d0/jac(R_s,R_t,Z_s,Z_t)
 
 ! Calculate the derivatives to R and Z
 psi_R    = (  P_s(1) * Z_t - P_t(1) * Z_s ) * inv_st_jac
@@ -750,7 +831,7 @@ pure subroutine calc_RK4_analytic(fields, R, Z, phi, A_out, dA_out, B_out, dB_ou
   return
 end
 
-pure subroutine calc_RK4(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBnorm, bn, dBn, E)
+subroutine calc_RK4(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBnorm, bn, dBn, E)
   use phys_module, only: F0, mode, central_mass, central_density
   use constants, only: mu_zero, atomic_mass_unit
 ! Routine parameters
@@ -802,7 +883,7 @@ pure subroutine calc_RK4(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBno
   psi_Rphi = (  P_sphi(1) * Z_t - P_tphi(1) * Z_s ) * inv_st_jac
   psi_Zphi = (- P_sphi(1) * R_t + P_tphi(1) * R_s ) * inv_st_jac
 
-  RZjac    = R_s*Z_t - R_t*Z_s
+  RZjac    = jac(R_s,R_t,Z_s,Z_t)
 
   RZjac_R  = (R_ss*Z_t**2 - Z_ss*R_t*Z_t - 2.d0*R_st*Z_s*Z_t   &
          + Z_st*(R_s*Z_t + R_t*Z_s) + R_tt*Z_s**2 - Z_tt*R_s*Z_s) / RZjac
@@ -1142,7 +1223,7 @@ pure subroutine calc_Qin_analytic(fields, R, Z, phi, A_out, dA_out, B_out, dB_ou
   return
 end
 
-pure subroutine calc_Qin(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBnorm, bn, dBn, E)
+subroutine calc_Qin(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBnorm, bn, dBn, E)
   use phys_module, only: F0, mode, central_mass, central_density
   use constants, only: mu_zero, atomic_mass_unit
   ! Routine parameters
@@ -1178,7 +1259,7 @@ pure subroutine calc_Qin(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBno
                          R, R_s, R_t, R_ss, R_st, R_tt, Z, Z_s, Z_t, Z_ss, Z_st, Z_tt)
 
   R_inv = 1.d0/R
-  inv_st_jac = 1.d0/(R_s * Z_t - R_t * Z_s)
+  inv_st_jac = 1.d0/jac(R_s,R_t,Z_s,Z_t)
 
   ! Update psi and U
   psi = P(1)
@@ -1194,7 +1275,7 @@ pure subroutine calc_Qin(fields, time, i_elm, st, phi, A, dA, B, dB, Bnorm, dBno
   psi_Rphi = (  P_sphi(1) * Z_t - P_tphi(1) * Z_s ) * inv_st_jac
   psi_Zphi = (- P_sphi(1) * R_t + P_tphi(1) * R_s ) * inv_st_jac
 
-  RZjac    = R_s*Z_t - R_t*Z_s
+  RZjac    = jac(R_s,R_t,Z_s,Z_t)
 
   RZjac_R  = (R_ss*Z_t**2 - Z_ss*R_t*Z_t - 2.d0*R_st*Z_s*Z_t   &
            + Z_st*(R_s*Z_t + R_t*Z_s) + R_tt*Z_s**2 - Z_tt*R_s*Z_s) / RZjac
@@ -1610,5 +1691,26 @@ pure subroutine set_flag_dpsidt(this,flag_dpsidt_to_zero)
   this%flag_zero_dpsidt = flag_dpsidt_to_zero
 
 end subroutine set_flag_dpsidt
+
+!> calculates the jacobian R_s*Z_t - R_t*Z_s
+!> returns small number if jac = 0 (to avoid NaNs, but it is of course not correct)
+real*8 function jac(R_s,R_t,Z_s,Z_t)
+  implicit none
+  real*8, intent(in)           :: R_s,R_t,Z_s,Z_t
+
+  real*8, parameter :: tol = 1.d-20
+
+  jac = (R_s * Z_t - R_t * Z_s)
+  
+  !> WARNING: this is to avoid a NaN from ruining the simulation, but it is not correct!
+  if (abs(jac) < tol) then
+    !$omp critical
+    write(*,"(A)") "ERROR: jacobian=0 in particles/mod_fields.f90. Returning small number instead to avoid NaNs"
+    write(*,"(A)") "This should normally not happen. Likely something was sampled exactly at the grid_axis."
+    write(*,"(A)") "Please find and solve the underlying problem."
+    !$omp end critical
+    jac = sign(tol,jac)
+  endif
+end function jac
 
 end module mod_fields
