@@ -2950,8 +2950,8 @@ do ms=1, n_gauss
 
                            + (GAMMA-1.) * v * rn0 * dE_ion_dT * Vpar0 * (Te_s*ps0_t - Te_t*ps0_s)  * theta * tstep &
                            ! New diffusive ionization energy flux term
-                           + (GAMMA - 1.) * dE_ion_dT * Te * (D_par_local_imp-D_prof_imp) * BigR / BB2 * Bgrad_rho_star * (Bgrad_rhon)                       * xjac * tstep &
-                           + (GAMMA - 1.) * dE_ion_dT * Te * D_prof_imp * BigR  * (v_x*(rn0_x) + v_y*(rn0_y) + v_p*(rn0_p) * eps_cyl**2 /BigR**2 ) * xjac * tstep &
+                           + (GAMMA - 1.) * dE_ion_dT * Te * (D_par_local_imp-D_prof_imp) * BigR / BB2 * Bgrad_rho_star * (Bgrad_rhon)             * theta * xjac * tstep &
+                           + (GAMMA - 1.) * dE_ion_dT * Te * D_prof_imp * BigR  * (v_x*(rn0_x) + v_y*(rn0_y) + v_p*(rn0_p) * eps_cyl**2 /BigR**2 ) * theta * xjac * tstep &
 
 !================= End ionization potential energy ===========================
                            - v * (r0 + rn0 * alpha_e_bis) * BigR**2 * (Te_s * u0_t - Te_t  * u0_s) * theta * tstep &
