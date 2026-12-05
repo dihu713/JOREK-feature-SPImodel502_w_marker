@@ -10,7 +10,7 @@ use mod_event
 use mod_project_particles
 use mod_jorek_timestepping
 use mod_random_seed
-use mod_interp, only: mode_moivre, interp_RZ
+use mod_interp, only: mode_moivre, interp_RZ, interp_PRZ
 use mod_basisfunctions
 use nodes_elements
 use corr_neg, only: corr_neg_dens
@@ -194,7 +194,7 @@ use mod_particle_io
 use mod_event
 use mod_project_particles
 use mod_random_seed
-use mod_interp, only: mode_moivre, interp_RZ
+use mod_interp, only: mode_moivre, interp_RZ, interp_PRZ
 use mod_jorek_timestepping
 use mod_basisfunctions
 use phys_module, only: tstep, use_pcs, use_ccs, use_marker

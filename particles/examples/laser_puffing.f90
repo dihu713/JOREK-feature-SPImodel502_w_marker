@@ -11,7 +11,7 @@ use mod_event
 use mod_project_particles
 use mod_jorek_timestepping
 use mod_random_seed
-use mod_interp, only: mode_moivre, interp_RZ
+use mod_interp, only: mode_moivre, interp_RZ, interp_PRZ
 use mod_impurity, only: init_imp_adas
 use mod_basisfunctions
 use nodes_elements
@@ -218,7 +218,7 @@ use mod_project_particles
 use mod_ionisation_recombination, only: new_charge
 use mod_collisions
 use mod_random_seed
-use mod_interp,  only: mode_moivre, interp_RZ
+use mod_interp,  only: mode_moivre, interp_RZ, interp_PRZ
 use mod_jorek_timestepping
 use mod_basisfunctions
 use phys_module, only: tstep, use_pcs, use_ccs, use_rcs
