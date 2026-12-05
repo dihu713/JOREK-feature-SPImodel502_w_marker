@@ -1647,6 +1647,7 @@ do ms=1, n_gauss
                     + 0.5d0 * v * vpar0**2 * BB2 * F0 / BigR * r0_p                      * xjac * tstep &
 
                     - visco_par_num * (v_xx + v_x/Bigr + v_yy)*(vpar0_xx + vpar0_x/Bigr + vpar0_yy) * BigR * xjac * tstep &
+                    - friction_par_num * v * vpar0 * BigR * xjac * tstep &
                                   
                       + zeta * v * delta_g(mp,7,ms,mt) * R0 * F0**2 / BigR                       * xjac  &
                       ! Why it is F0**2 rather than BB2 here?
@@ -2550,6 +2551,7 @@ do ms=1, n_gauss
                          - v  * vpar0 * vpar * BB2 * F0 / BigR * r0_p                    * xjac * theta * tstep &
                      
                          + visco_par_num * (v_xx + v_x/BigR + v_yy)*(vpar_xx + vpar_x/BigR + vpar_yy) * BigR * xjac * theta * tstep &
+                         + friction_par_num * v * Vpar * BigR * xjac * theta * tstep &
 
                          + TG_NUM7 * 0.5d0 * r0 * Vpar * Vpar0 * BB2 &
                                    * (-(ps0_s * vpar0_t - ps0_t * vpar0_s)/xjac + F0 / BigR * vpar0_p) / BigR                     &

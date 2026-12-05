@@ -305,6 +305,7 @@ subroutine preset_parameters
   eta_num            = 0.d0
   visco_num          = 0.d0
   visco_par_num      = 0.d0
+  friction_par_num   = 0.d0
   D_perp_num         = 0.d0
   D_perp_num_tanh    = 0.d0; D_perp_num_tanh_psin    = 3.d-1; D_perp_num_tanh_sig    = 1.d-1
   ZK_perp_num        = 0.d0

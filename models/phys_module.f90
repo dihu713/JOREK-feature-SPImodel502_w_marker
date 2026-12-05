@@ -322,6 +322,8 @@ module phys_module
              ZK_i_perp_num_tanh, ZK_i_perp_num_tanh_psin, ZK_i_perp_num_tanh_sig,    &
              ZK_e_perp_num_tanh, ZK_e_perp_num_tanh_psin, ZK_e_perp_num_tanh_sig
   real*8  :: Dn_perp_num
+  !> @name Numerical friction (damping) of the parallel velocity
+  real*8  :: friction_par_num              !< Numerical friction coefficient for the vpar equation (model 502)
   logical :: maintain_profiles             !< Add artificial sources to maintain initial rho and T profiles
                                            !! (diffusion acts on deviation from initial profiles)
 					   !! at present only implemented for stellarator model 183

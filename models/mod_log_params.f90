@@ -582,6 +582,7 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
   write(*,REAL_FMT) 'visco_num             ', visco_num
   write(*,LOGI_FMT) 'visco_num_T_dependent ', visco_num_T_dependent
   write(*,REAL_FMT) 'visco_par_num         ', visco_par_num
+  write(*,REAL_FMT) 'friction_par_num      ', friction_par_num
   write(*,REAL_FMT) 'D_perp_num            ', D_perp_num
   write(*,REAL_FMT) 'D_perp_num_tanh       ', D_perp_num_tanh
   write(*,REAL_FMT) 'D_perp_num_tanh_psin  ', D_perp_num_tanh_psin
