@@ -20,8 +20,8 @@ use phys_module, only: filter_perp, filter_hyper, filter_par, filter_perp_n0, fi
 use phys_module, only: tstep, imp_type, imp_adas, imp_cor, adas_dir, use_marker, restart_particles, index_now
 use phys_module, only: nout, R_geo, using_spi, spi_quantity, xtime_radiation, xtime_rad_power
 use phys_module, only: xtime_E_ion, xtime_E_ion_power, xtime_Ne_imp, index_main_imp, n_adas
-use phys_module, only: CENTRAL_MASS, CENTRAL_DENSITY, diff_diffusive_flux
-use mod_parameters, only: n_plane
+use phys_module, only: CENTRAL_MASS, CENTRAL_DENSITY, diff_diffusive_flux, n_aux_var
+use mod_parameters, only: n_plane, n_order, n_vertex_max, n_tor
 use constants,   only: MU_ZERO, ATOMIC_MASS_UNIT, K_BOLTZ, EL_CHG, PI, TWOPI
 
 use mod_projection_functions, only: proj_f_combined_density, &
@@ -149,6 +149,9 @@ jorek_feedback = new_projection(sim%fields%node_list, sim%fields%element_list, &
                      fractional_digits = 9,  to_vtk=.FALSE., to_h5 = .true., basename='projections', index_h5=.true.)
 
 aux_node_list => jorek_feedback%node_list
+
+! --- size of the projection RHS: one component per auxiliary/coupling variable
+allocate(jorek_feedback%rhs(n_order+1, n_vertex_max, sim%fields%element_list%n_elements, n_tor, n_aux_var))
 
 jorek_feedback%rhs = 0.d0
 
