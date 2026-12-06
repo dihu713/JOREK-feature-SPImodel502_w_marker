@@ -89,8 +89,8 @@ real*8  :: y_g_1D(n_plane,n_gauss),  y_s_1D(n_plane,n_gauss),   y_t_1D(n_plane,n
 real*8  :: eq_g_1D(n_plane,0:n_var,n_gauss), eq_s_1D(n_plane,0:n_var,n_gauss)
 real*8  :: delta_g_1D(n_plane,0:n_var,n_gauss)
 real*8  :: eq_t_1D(n_plane,0:n_var,n_gauss), eq_p_1D(n_plane,0:n_var,n_gauss)
-real*8  :: eq_aux_g_1D(n_plane,0:n_var,n_gauss), eq_aux_s_1D(n_plane,0:n_var,n_gauss)
-real*8  :: eq_aux_t_1D(n_plane,0:n_var,n_gauss), eq_aux_p_1D(n_plane,0:n_var,n_gauss)
+real*8  :: eq_aux_g_1D(n_plane,0:n_aux_var,n_gauss), eq_aux_s_1D(n_plane,0:n_aux_var,n_gauss)
+real*8  :: eq_aux_t_1D(n_plane,0:n_aux_var,n_gauss), eq_aux_p_1D(n_plane,0:n_aux_var,n_gauss)
 real*8  :: s_norm_1D(n_plane, n_gauss), stel_current_source_1D(n_plane,n_gauss)
 
 real*8  :: current_source, particle_source, heat_source, heat_source_i, heat_source_e, rotation_source
@@ -696,13 +696,6 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
                 eq_ss(mp,k,ms,mt) = eq_ss(mp,k,ms,mt) + nodes(i)%values(in,j,k) * element%size(i,j) * H_ss(i,j,ms,mt)* HZ(in,mp)
                 eq_tt(mp,k,ms,mt) = eq_tt(mp,k,ms,mt) + nodes(i)%values(in,j,k) * element%size(i,j) * H_tt(i,j,ms,mt)* HZ(in,mp)
                 eq_st(mp,k,ms,mt) = eq_st(mp,k,ms,mt) + nodes(i)%values(in,j,k) * element%size(i,j) * H_st(i,j,ms,mt)* HZ(in,mp)
-                if (use_marker .and. present(aux_node_list)) then
-                  eq_aux_g(mp,k,ms,mt) = eq_aux_g(mp,k,ms,mt) + aux_nodes(i)%values(in,j,k) * element%size(i,j) * H(i,j,ms,mt)  * HZ(in,mp)
-                  eq_aux_s(mp,k,ms,mt) = eq_aux_s(mp,k,ms,mt) + aux_nodes(i)%values(in,j,k) * element%size(i,j) * H_s(i,j,ms,mt)* HZ(in,mp)
-                  eq_aux_t(mp,k,ms,mt) = eq_aux_t(mp,k,ms,mt) + aux_nodes(i)%values(in,j,k) * element%size(i,j) * H_t(i,j,ms,mt)* HZ(in,mp)
-                  eq_aux_p(mp,k,ms,mt) = eq_aux_p(mp,k,ms,mt) + aux_nodes(i)%values(in,j,k) * element%size(i,j) * H(i,j,ms,mt)  * HZ_p(in,mp)
-                endif
-
                 eq_spp(mp,k,ms,mt) = eq_spp(mp,k,ms,mt) + nodes(i)%values(in,j,k) * element%size(i,j) * H_s(i,j,ms,mt)*HZ_pp(in,mp)
                 eq_tpp(mp,k,ms,mt) = eq_tpp(mp,k,ms,mt) + nodes(i)%values(in,j,k) * element%size(i,j) * H_t(i,j,ms,mt)*HZ_pp(in,mp)
                 
@@ -1976,13 +1969,30 @@ do m_bndelem = 1, bnd_elm_list%n_bnd_elements
             eq_g_1D(mp,k,:) = eq_g_1D(mp,k,:) + node_k%values(in,k_dir,k) * k_size * H1(k_vertex,k_dof,:)   * HZ(in,mp)
             eq_s_1D(mp,k,:) = eq_s_1D(mp,k,:) + node_k%values(in,k_dir,k) * k_size * H1_s(k_vertex,k_dof,:) * HZ(in,mp)
             delta_g_1D(mp,k,:) = delta_g_1D(mp,k,:) + node_k%deltas(in,k_dir,k) * k_size * H1(k_vertex,k_dof,:)   * HZ(in,mp)
-            if (use_marker) then
-              eq_aux_g_1D(mp,k,:) = eq_aux_g_1D(mp,k,:) + aux_node_k%values(in,k_dir,k) * k_size * H1(k_vertex,k_dof,:)   * HZ(in,mp)
-              eq_aux_s_1D(mp,k,:) = eq_aux_s_1D(mp,k,:) + aux_node_k%values(in,k_dir,k) * k_size * H1_s(k_vertex,k_dof,:) * HZ(in,mp)
-            endif
           enddo
         enddo
       enddo
+
+      ! --- auxiliary fields: the coupling node list only carries n_aux_var components
+      if (use_marker .and. present(aux_node_list)) then
+        do k=1,n_aux_var
+          do mp=1, n_plane
+            do in=1, n_tor
+              if (present(exclude_n0)) then
+                if (exclude_n0 .and. in == 1) then
+                  if (n_tor > 1) then
+                    cycle
+                  else
+                    write(*,*) 'n_tor = 1 , cannot exclude axisymmetric part'
+                  endif
+                endif
+              endif
+              eq_aux_g_1D(mp,k,:) = eq_aux_g_1D(mp,k,:) + aux_node_k%values(in,k_dir,k) * k_size * H1(k_vertex,k_dof,:)   * HZ(in,mp)
+              eq_aux_s_1D(mp,k,:) = eq_aux_s_1D(mp,k,:) + aux_node_k%values(in,k_dir,k) * k_size * H1_s(k_vertex,k_dof,:) * HZ(in,mp)
+            enddo
+          enddo
+        enddo
+      endif
 
     end do
   end do
