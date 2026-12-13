@@ -67,7 +67,7 @@ use_hdf5_access_properties,collective_mpio_in,mpi_comm_in,mpi_info_in)
   !> variables
   integer                       :: file_access_loc
   integer                       :: mpi_comm_loc,mpi_info_loc 
-  integer                       :: ii,jj,ierr,h5err,n_groups,n_particles
+  integer                       :: ii,jj,ierr,h5err,n_groups,n_particles,n_groups_write
   integer                       :: n_particles_per_group
   integer(HID_T)                :: file_id,group_id
   integer(HSIZE_T)              :: n_particles_offset
@@ -88,6 +88,7 @@ use_hdf5_access_properties,collective_mpio_in,mpi_comm_in,mpi_info_in)
   logical                                :: create_access_plist,collective_mpio_loc
   character(len=group_name_len)          :: group_name
   character(len=:),          allocatable :: particle_type_str
+  character(len=3), dimension(:), allocatable :: part_groups_write
 
   !> preparation
   h5err = 0; use_hdf5_parallel = .false.     !< do not use parallel HDF5 by default
@@ -127,9 +128,31 @@ use_hdf5_access_properties,collective_mpio_in,mpi_comm_in,mpi_info_in)
     !> if HDF5-MPIO is used, the routine must be executed by all tasks for avoiding deadlocks
     call HDF5_real_saving(file_id,sim%time,"/time") 
 
-    ! Write n_part_groups and part_groups_in_use
-    call HDF5_integer_saving(file_id,n_part_groups,'/n_part_groups')
-    call HDF5_array1D_saving_char(file_id, part_groups_in_use, n_part_groups, '/part_groups_in_use')
+    ! Write n_part_groups and part_groups_in_use. Only groups whose particle list is
+    ! available are actually stored below, so the header must list exactly these groups;
+    ! otherwise /part_groups_in_use and /groups/ become inconsistent and the file cannot
+    ! be restarted (the reader derives the number of groups from /groups/).
+    n_groups_write = 0
+    if (allocated(sim%groups)) then
+      do ii = 1, size(sim%groups,1)
+        if (allocated(sim%groups(ii)%particles)) n_groups_write = n_groups_write + 1
+      enddo
+    endif
+    if (n_groups_write .gt. 0) then
+      allocate(part_groups_write(n_groups_write)); jj = 0
+      do ii = 1, size(sim%groups,1)
+        if (allocated(sim%groups(ii)%particles)) then
+          jj = jj + 1
+          part_groups_write(jj) = part_groups_in_use(max(1,min(ii,n_part_groups)))
+        endif
+      enddo
+      call HDF5_integer_saving(file_id,n_groups_write,'/n_part_groups')
+      call HDF5_array1D_saving_char(file_id, part_groups_write, n_groups_write, '/part_groups_in_use')
+      deallocate(part_groups_write)
+    else
+      if (sim%my_id .eq. master_rank) write(*,*) &
+      "WARNING: no particle list is allocated - no particle data is written to ",trim(filename)
+    endif
   endif
   !> check if loops are allocated and loop on them
   if(allocated(sim%groups)) then
@@ -138,7 +161,8 @@ use_hdf5_access_properties,collective_mpio_in,mpi_comm_in,mpi_info_in)
     !> particle list size for all groups firstly
     n_groups = size(sim%groups,1); allocate(n_particles_loc(n_groups)); n_particles_loc=0;
     do ii=1,n_groups
-      n_particles_loc(ii) = size(sim%groups(ii)%particles,1)
+      !> size() must not be called on an unallocated particle list (undefined behaviour)
+      if (allocated(sim%groups(ii)%particles)) n_particles_loc(ii) = size(sim%groups(ii)%particles,1)
     enddo
     allocate(n_particles_glob(sim%n_mpi*n_groups,1)); n_particles_glob=0;
     call MPI_Allgather(n_particles_loc,n_groups,MPI_INTEGER,n_particles_glob(:,1),n_groups,&
@@ -398,6 +422,7 @@ mpi_comm_in,mpi_info_in,test_in)
   use hdf5,                  only: HSIZE_T,HID_T
   use hdf5,                  only: H5Gopen_f,H5Gget_info_f
   use hdf5,                  only: H5Gclose_f
+  use hdf5,                  only: H5Lexists_f
   use hdf5_io_module,        only: HDF5_open,HDF5_close
   use hdf5_io_module,        only: HDF5_char_reading
   use hdf5_io_module,        only: HDF5_allocatable_char_reading
@@ -457,6 +482,7 @@ mpi_comm_in,mpi_info_in,test_in)
   character(len=group_name_len)                  :: group_name
   character(len=:),                  allocatable :: particle_type_str
   logical                                        :: create_access_plist,test,id_matched
+  logical                                        :: pg_dataset_exists,id_dataset_exists
   character(len=3)                               :: part_group_id
   character(len=3),                  allocatable :: part_groups_in_use_old(:) 
   logical,          dimension(:),    allocatable :: dropped_groups_mask     !< records which groups from the restart file has been dropped
@@ -491,6 +517,10 @@ mpi_comm_in,mpi_info_in,test_in)
   call HDF5_real_reading(file_id,sim%time,"/time",mpi_rank=sim%my_id,n_mpi_tasks=sim%n_mpi)
   !> get number of groups
   call H5Gopen_f(file_id,"/groups/",group_id,h5err)   
+  if (h5err .ne. 0) then
+    write(*,*) "ERROR: restart file ",trim(filename)," does not contain a /groups/ group!"
+    stop
+  endif
   call H5Gget_info_f(group_id,storage_type,n_groups_old,max_corder,h5err) ! n_groups_old as n_groups can change in the future based on user input
   call H5Gclose_f(group_id,h5err)  
   !> check if n_part_groups from restart fits in n_part_group_max
@@ -498,15 +528,37 @@ mpi_comm_in,mpi_info_in,test_in)
     write(*,*) "Error: n_part_groups being imported from restart exceeds n_part_groups_max"
     stop
   endif
+  !> a restart file without any stored particle group cannot be used to restore particles
+  if (n_groups_old .eq. 0) then
+    write(*,*) "ERROR: restart file ",trim(filename)," contains no particle groups (empty /groups/)!"
+    write(*,*) "       Such a file is written when no particle list was allocated (no particle data at all)."
+    write(*,*) "       Restarting from it would silently drop all particles - exiting."
+    stop
+  endif
 
   ! checks and warnings about changes to n_part_groups
 
   !> reading in part_groups_in_use from part_restart.h5
   allocate(part_groups_in_use_old(n_groups_old))
-  call HDF5_array1D_reading_char(file_id, part_groups_in_use_old, '/part_groups_in_use')
+  part_groups_in_use_old = ''
+  call H5Lexists_f(file_id,'/part_groups_in_use',pg_dataset_exists,h5err)
+  if (pg_dataset_exists) then
+    call HDF5_array1D_reading_char(file_id, part_groups_in_use_old, '/part_groups_in_use')
+  else
+    !> backwards compatibility: older restart files do not store /part_groups_in_use.
+    !> Their group directories below /groups/ are named by the group id, so fall back
+    !> to the group ids requested in the input (unset entries remain blank).
+    if (sim%my_id == master_task) write(*,*) "NOTE: /part_groups_in_use not stored in ", &
+    trim(filename),"; falling back to the group ids from the input."
+    do j = 1, min(n_groups_old,n_part_groups)
+      if (trim(part_groups_in_use(j)) .ne. 'non') part_groups_in_use_old(j) = part_groups_in_use(j)
+    enddo
+  endif
   !> overwrite part_groups_in_use with part_groups_in_use_old read in from 
   !> restart if it has not been manually defined
-  if (part_groups_in_use(1) == 'non') part_groups_in_use(1:n_groups_old) = part_groups_in_use_old 
+  if (part_groups_in_use(1) == 'non') then
+    if (any(part_groups_in_use_old /= '')) part_groups_in_use(1:n_groups_old) = part_groups_in_use_old
+  endif
 
   !> set up a recording of which group from part_restart.h5 has been dropped
   allocate(dropped_groups_mask(n_groups_old))
@@ -536,7 +588,11 @@ mpi_comm_in,mpi_info_in,test_in)
     do j=1,n_groups_old ! loop over the saved particle groups
       !> check for id match between id from part_groups_in_use and part_restart.h5
       ierr = 0; write(group_name,'(A,A,A)') "/groups/",trim(part_groups_in_use_old(j)),"/";
-      call HDF5_char_reading(file_id, part_group_id, trim(group_name)//"id")
+      !> the group directory is named by the group id; older restart files do not
+      !> contain an "id" dataset, in which case the directory name is used
+      part_group_id = part_groups_in_use_old(j)
+      call H5Lexists_f(file_id,trim(group_name)//"id",id_dataset_exists,h5err)
+      if (id_dataset_exists) call HDF5_char_reading(file_id, part_group_id, trim(group_name)//"id")
 
       if (part_group_id == part_groups_in_use(i)) then
         if (sim%my_id == master_task) write(*,*) "Matching restart group found. Loading data..."
@@ -548,6 +604,10 @@ mpi_comm_in,mpi_info_in,test_in)
         !> all tasks is defined by the same unique value stored in the hdf5 file
 
         !> Reading particle group attributes ----------------
+        !> defaults for attributes which older restart files do not contain
+        tmp_cs             = 'non'
+        tmp_ad_suffix      = ''
+        tmp_average_weight = -1.d0
         call HDF5_allocatable_char_reading(file_id,particle_type_str,trim(group_name)//"type")
         call HDF5_integer_reading(file_id,tmp_Z,trim(group_name)//"Z")
         call HDF5_real_reading(file_id,tmp_mass,trim(group_name)//"mass")
@@ -731,6 +791,10 @@ mpi_comm_in,mpi_info_in,test_in)
     enddo ! n_groups_old (particle groups in restart)
 
     if (.not. id_matched) then
+      if (sim%hard_coded_init .and. (sim%my_id .eq. master_task)) then
+        write(*,*) "WARNING: no matching group found in restart file for '", part_groups_in_use(i), &
+        "' - no particles will be loaded for this group!"
+      endif
       if (.not. sim%hard_coded_init) then
         if (sim%my_id == master_task) then
           write(*,*) "WARNING: No matching group found in restart file for '", part_groups_in_use(i), "'"
