@@ -2184,10 +2184,13 @@ module hdf5_io_module
     integer             :: rank      ! dataset rank
     integer(HSIZE_T), &
       dimension(1)      :: dim       ! dataset dimension
+    integer(HSIZE_T), &
+      dimension(1)      :: extent_dims, maxdims ! dataset extent
     integer(HID_T)      :: dataset   ! dataset identifier
     integer(HID_T)      :: dataspace ! dataspace identifier
     integer(HID_T)      :: type_id   ! string datatype identifier
     integer(HID_T)      :: filespace ! filespace identifier
+    integer(SIZE_T)     :: type_size ! size of the string datatype
     logical             :: exists    ! true if dataset exists
     !*** check if dataset exists otherwise return ***
     call H5Lexists_f(file_id,trim(dsetname),exists,error)
@@ -2203,6 +2206,39 @@ module hdf5_io_module
     endif
     !*** set the string datatype
     call H5Dget_type_f(dataset,type_id,error)
+    !*** consistency checks: the Fortran buffer and the stored dataset must match, otherwise
+    !*** the HDF5 Fortran layer accesses memory out of bounds (e.g. for zero-sized buffers)
+    if (size(array1D,1) .eq. 0) then
+      write(*,*) "WARNING: empty array for dataset ",trim(dsetname),"; read skipped!"
+      call H5Dclose_f(dataset,error)
+      return
+    endif
+    call H5Tget_size_f(type_id,type_size,error)
+    if (int(type_size) .ne. len(array1D)) then
+      write(*,*) "ERROR: dataset ",trim(dsetname)," stores strings of length ",int(type_size), &
+                 " but the Fortran buffer has length ",len(array1D),"!"
+      call H5Dclose_f(dataset,error)
+      stop
+    endif
+    if (.not. present(start)) then
+      call H5Dget_space_f(dataset,filespace,error)
+      call H5Sget_simple_extent_ndims_f(filespace,rank,error)
+      if (rank .ne. 1) then
+        write(*,*) "ERROR: dataset ",trim(dsetname)," is not of rank 1 (rank=",rank,")!"
+        call H5Sclose_f(filespace,error)
+        call H5Dclose_f(dataset,error)
+        stop
+      endif
+      call H5Sget_simple_extent_dims_f(filespace,extent_dims,maxdims,error)
+      if (extent_dims(1) .ne. int(size(array1D,1),kind=HSIZE_T)) then
+        write(*,*) "ERROR: dataset ",trim(dsetname)," contains ",extent_dims(1), &
+                   " elements but the Fortran buffer has ",size(array1D,1),"!"
+        call H5Sclose_f(filespace,error)
+        call H5Dclose_f(dataset,error)
+        stop
+      endif
+      call H5Sclose_f(filespace,error)
+    endif
     !*** read the character data to the dataset ***
     !***   using default transfer properties  ***
     dim(1) = size(array1D,1)
@@ -2217,6 +2253,11 @@ module hdf5_io_module
       call H5Sclose_f(dataspace,error)
     else
       call H5Dread_f(dataset,type_id,array1D,dim,error)
+    endif
+    if (error .ne. 0) then
+      write(*,*) "ERROR: reading dataset ",trim(dsetname)," failed (HDF5 error ",error,")!"
+      call H5Dclose_f(dataset,error)
+      stop
     endif
 
     !*** Closing ***

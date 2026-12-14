@@ -76,6 +76,8 @@ contains
       allocate(particle_gc_Qin::sim%groups(group_num)%particles(n_particles_per_mpi))
     case ("particle_fieldline")
       allocate(particle_fieldline::sim%groups(group_num)%particles(n_particles_per_mpi))
+    case ("particle_marker")
+      allocate(particle_marker::sim%groups(group_num)%particles(n_particles_per_mpi))
     case ("particle_kinetic_relativistic")
       allocate(particle_kinetic_relativistic::sim%groups(group_num)%particles(n_particles_per_mpi))
     case ("particle_gc_relativistic")
